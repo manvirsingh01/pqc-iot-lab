@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111111">
+  <title>PQC / Lab — IoT research console</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview" aria-label="PQC Lab home"><span class="brand-icon">P<span>·</span></span><span>PQC<span class="brand-slash"> / </span>LAB<small>POST-QUANTUM RESEARCH</small></span></a>
+    <div class="workspace-label">WORKSPACE <span>01</span></div>
+    <nav aria-label="Main navigation">
+      <a href="#overview" class="nav-link active" data-nav="overview"><span class="icon">◫</span> Overview <span class="nav-arrow">↗</span></a>
+      <a href="#workbench" class="nav-link" data-nav="workbench"><span class="icon">⌘</span> Experiment workbench</a>
+      <a href="#results" class="nav-link" data-nav="results"><span class="icon">▤</span> Measurement results</a>
+      <button class="nav-link" id="guide-button"><span class="icon">⊞</span> Quick guide</button>
+    </nav>
+    <div class="sidebar-divider"></div>
+    <div class="workspace-label">CRYPTOGRAPHY</div>
+    <div class="algorithm"><span>ML-KEM</span><span>512</span></div>
+    <div class="algorithm"><span>ML-DSA</span><span>44</span></div>
+    <div class="algorithm"><span>AES-GCM</span><span>256</span></div>
+    <div class="sidebar-bottom">
+      <div class="local-status"><span class="status-dot" id="connection-dot"></span><span id="sidebar-status">Connecting to host</span></div>
+      <p>Runs on your machine.<br>Your keys stay local.</p>
+      <div class="version">LABORATORY BUILD <span>v1.0</span></div>
+    </div>
+  </aside>
+
+  <main>
+    <header class="topbar"><div><span class="muted">Workspace</span><span class="breadcrumb">/</span> Research console</div><div class="topbar-right"><span class="host-tag">LOCAL ENVIRONMENT</span><button id="refresh-button" class="icon-button" aria-label="Refresh results" title="Refresh results">↻</button></div></header>
+    <div class="page-content">
+      <section id="overview" class="overview">
+        <div class="page-heading"><div><div class="eyebrow"><span class="tiny-square"></span> QUANTUM-READY. DEVICE-FOCUSED.</div><h1>Your cryptography.<br>One clear console.</h1><p>Connect, verify, and measure your post-quantum IoT experiments.</p></div><div class="heading-label"><span class="status-dot"></span><span id="host-state">CHECKING HOST</span><small>ESP32 research platform</small></div></div>
+
+        <div class="hero-grid">
+          <article class="demo-card">
+            <div class="card-kicker">END-TO-END EXPERIMENT <span>01 / 03</span></div>
+            <h2>From a shared secret<br>to a trusted message.</h2>
+            <p>Watch key exchange, encrypted communication, and firmware verification work together.</p>
+            <button class="button white" id="demo-button" data-run>Run full demonstration <span>↗</span></button>
+            <div class="demo-caption">REAL CRYPTOGRAPHY <span>·</span> HOST-TO-HOST</div>
+            <div class="network-art" aria-hidden="true">
+              <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+              <div class="network-line line-one"></div><div class="network-line line-two"></div><div class="network-line line-three"></div>
+              <div class="network-node node-device"><span>▥</span><small>DEVICE</small></div>
+              <div class="network-node node-key"><span>✳</span><small>SHARED SECRET</small></div>
+              <div class="network-node node-gateway"><span>▤</span><small>GATEWAY</small></div>
+              <div class="packet packet-one"></div><div class="packet packet-two"></div>
+              <span class="art-label">ML-KEM → ML-DSA → AES-GCM</span>
+            </div>
+          </article>
+          <article class="environment-card">
+            <div class="section-eyebrow">YOUR ENVIRONMENT <span>↗</span></div>
+            <div class="environment-row"><span class="env-symbol">⌘</span><div><strong>Host runtime</strong><small>Native C crypto · Python tools</small></div><span class="pill" id="runtime-pill">Checking</span></div>
+            <div class="environment-row"><span class="env-symbol">◇</span><div><strong>ESP32 simulation</strong><small>Compiled firmware · QEMU</small></div><span class="pill" id="simulation-pill">Checking</span></div>
+            <div class="environment-row"><span class="env-symbol">▥</span><div><strong>Physical device</strong><small>Board & power measurements</small></div><span class="pill outlined">Not linked</span></div>
+            <div class="environment-note"><span>ⓘ</span><p>Web actions run on the host. Simulation results are labelled separately.</p></div>
+          </article>
+        </div>
+
+        <div class="metrics">
+          <article><span class="metric-label">RECORDED OPERATIONS <span>↗</span></span><div class="metric-value" id="sample-count">—</div><span class="metric-note" id="sample-note">Reading saved measurements</span></article>
+          <article><span class="metric-label">OBSERVED SUCCESS <span>◎</span></span><div class="metric-value" id="success-rate">—</div><span class="metric-note">Across the displayed saved runs</span></article>
+          <article><span class="metric-label">EXPERIMENT RUNS <span>▤</span></span><div class="metric-value" id="run-count">—</div><span class="metric-note" id="run-note">Preserved with source provenance</span></article>
+        </div>
+      </section>
+
+      <section id="workbench" class="workbench">
+        <div class="section-heading"><div><div class="eyebrow">INTERACT WITH THE LAB</div><h2>Experiment workbench</h2></div><span class="subtle-label">CONFIGURE. RUN. INSPECT.</span></div>
+        <div class="bench-grid">
+          <div class="control-panel">
+            <div class="tabs" role="tablist" aria-label="Experiment type">
+              <button class="tab active" id="tab-session" role="tab" aria-selected="true" aria-controls="panel-session" data-tab="session">Secure session</button>
+              <button class="tab" id="tab-firmware" role="tab" aria-selected="false" aria-controls="panel-firmware" data-tab="firmware" tabindex="-1">Firmware</button>
+              <button class="tab" id="tab-benchmark" role="tab" aria-selected="false" aria-controls="panel-benchmark" data-tab="benchmark" tabindex="-1">Benchmark</button>
+            </div>
+            <form id="panel-session" class="tab-panel" role="tabpanel" aria-labelledby="tab-session">
+              <div class="panel-title"><span class="step-number">01</span><div><h3>Send a protected message</h3><p>A fresh authenticated session for every exchange.</p></div></div>
+              <label for="message">SENSOR PAYLOAD <span>UTF-8 · max 2 KiB</span></label>
+              <textarea id="message" rows="4" spellcheck="false" required>{"temperature_c": 23, "humidity_pct": 48}</textarea>
+              <div class="flow-strip"><span>Device</span><span>→</span><span>Encrypted channel</span><span>→</span><span>Gateway</span></div>
+              <label class="checkbox-row"><input id="session-tamper" type="checkbox"><span>Test rejection of a modified message<small>Alter ciphertext after encryption to check integrity.</small></span></label>
+              <button class="button dark full-width" data-run type="submit">Establish session & send <span>↗</span></button>
+              <div class="panel-footnote">Gateway-authenticated · local host peers · no hardware required</div>
+            </form>
+            <form id="panel-firmware" class="tab-panel" role="tabpanel" aria-labelledby="tab-firmware" hidden>
+              <div class="panel-title"><span class="step-number">02</span><div><h3>Verify a firmware candidate</h3><p>Sign an image, then validate its manifest and digest.</p></div></div>
+              <label for="firmware-file">CANDIDATE IMAGE <span>Optional · up to 256 KiB</span></label>
+              <label class="file-drop" for="firmware-file"><span class="file-icon">⇧</span><strong id="file-label">Choose a binary image</strong><small>Or run with the built-in sample image</small><input type="file" id="firmware-file" accept=".bin,.img,.hex,application/octet-stream"></label>
+              <div class="firmware-meta"><span>TARGET <strong>ESP32</strong></span><span>CANDIDATE <strong>v2</strong></span><span>CURRENT <strong>v1</strong></span></div>
+              <label class="checkbox-row"><input id="firmware-tamper" type="checkbox"><span>Modify the image after signing<small>Confirm that a changed image is rejected.</small></span></label>
+              <button class="button dark full-width" data-run type="submit">Sign & verify image <span>↗</span></button>
+              <div class="panel-footnote">Disposable signing key · temporary image · no device flashing</div>
+            </form>
+            <form id="panel-benchmark" class="tab-panel" role="tabpanel" aria-labelledby="tab-benchmark" hidden>
+              <div class="panel-title"><span class="step-number">03</span><div><h3>Measure the primitives</h3><p>Compare PQC with the classical P-256 host baseline.</p></div></div>
+              <div class="form-columns"><div><label for="repetitions">REPETITIONS</label><select id="repetitions"><option value="10">10 · quick check</option><option value="100" selected>100 · pilot run</option><option value="1000">1,000 · extended run</option></select></div><div><label for="boots">HOST PROCESSES</label><select id="boots"><option value="1">1 process</option><option value="3">3 independent processes</option></select></div></div>
+              <div class="benchmark-detail"><span>ML-KEM + ML-DSA + ECDH + ECDSA</span><strong id="expected-samples">1,000 measurements</strong><p>10 operation types. 10 warm-ups per process.<br>Raw records and provenance are saved automatically.</p></div>
+              <button class="button dark full-width" data-run type="submit">Run host benchmark <span>↗</span></button>
+              <div class="panel-footnote">Host timing only · physical energy and memory remain unmeasured</div>
+            </form>
+          </div>
+
+          <article class="console-panel">
+            <div class="console-header"><div><span class="terminal-icon">›_</span> Experiment console</div><span class="console-status" id="console-status">IDLE</span></div>
+            <div class="console-toolbar"><select id="job-select" aria-label="Select experiment output"><option value="">No experiments this session</option></select><button id="copy-button" class="console-icon-button" title="Copy console output" aria-label="Copy console output">⧉</button></div>
+            <div class="console-body" id="console-body"><div class="console-welcome" id="console-welcome"><div class="welcome-symbol">[ _ ]</div><h3>Ready when you are.</h3><p>Choose an experiment to see real output<br>from the cryptography tools here.</p><div class="terminal-hint"><span>01</span> Configure a payload<br><span>02</span> Run the experiment<br><span>03</span> Inspect the result</div></div><pre id="console-output" hidden></pre></div>
+            <div class="console-footer"><span id="console-meta">LOCAL RUNTIME / NO EXPERIMENT RUNNING</span><button id="tests-button" data-run>Run checks <span>↗</span></button></div>
+          </article>
+        </div>
+      </section>
+
+      <section id="results" class="results-section">
+        <div class="section-heading"><div><div class="eyebrow">EVIDENCE, NOT ESTIMATES</div><h2>Measurement results</h2></div><div class="results-actions"><select id="source-filter" aria-label="Filter measurement source"><option value="all">All environments</option><option value="host">Host only</option><option value="simulation">Simulation only</option><option value="hardware">Hardware only</option></select></div></div>
+        <div class="results-table-wrap"><table><thead><tr><th>EXPERIMENT</th><th>ENVIRONMENT</th><th>OPERATIONS</th><th>OUTCOME</th><th>RECORDED</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody id="results-body"><tr><td colspan="6" class="empty-state">Loading saved experiments…</td></tr></tbody></table></div>
+        <div class="results-footer"><span id="results-count">Reading local results</span><span>Timing sources stay separate. Unavailable measurements stay empty.</span></div>
+        <div id="result-detail" class="result-detail" hidden><div class="detail-heading"><h3 id="detail-title">Operation breakdown</h3><button id="close-detail" class="text-button">Close ×</button></div><div class="results-table-wrap"><table><thead><tr><th>ALGORITHM / OPERATION</th><th>SAMPLES</th><th>MEDIAN</th><th>P95</th><th>FAILURES</th></tr></thead><tbody id="detail-body"></tbody></table></div></div>
+      </section>
+      <footer class="page-footer"><span><strong>PQC / LAB</strong> Built for small devices. Designed for clear evidence.</span><span>ML-KEM-512 <span class="footer-dot">·</span> ML-DSA-44</span></footer>
+    </div>
+  </main>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="guide"><div class="dialog-top"><span class="eyebrow">PQC / LAB</span><button id="close-guide" class="icon-button" aria-label="Close guide">×</button></div><h2>A small guide to your lab.</h2><ol><li><strong>Run the demonstration.</strong> See a complete secure exchange and valid/modified firmware checks.</li><li><strong>Try your own payload.</strong> Send text or sensor JSON through a gateway-authenticated encrypted session between two host peers.</li><li><strong>Test what should fail.</strong> Enable tampering to confirm altered ciphertext or firmware is rejected. A successful rejection is a passing test.</li><li><strong>Measure and compare.</strong> Run a host benchmark, inspect operation timings, and export the summary as CSV.</li></ol><p>Simulation entries come from saved emulator runs. This page does not connect to or flash physical boards. Secret keys are never shown in the console.</p><button id="guide-start" class="button dark full-width">Go to the workbench <span>↗</span></button></dialog>
+</body>
+</html>

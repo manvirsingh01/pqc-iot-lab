@@ -1,0 +1,15 @@
+{
+  "name": "host-pilot-v1",
+  "measurement_source": "host",
+  "warmup": 10,
+  "repetitions": 100,
+  "boots": 3,
+  "requirements": {
+    "session_p95_us": 2000000,
+    "firmware_validation_p95_us": 5000000,
+    "sensor_deadline_misses": 0,
+    "ram_reserve_bytes": null,
+    "energy_budget_uj": null
+  },
+  "note": "Host primitive pilot only. Does not establish device feasibility. Freeze remaining requirements before hardware campaign."
+}

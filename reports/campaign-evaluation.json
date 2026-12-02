@@ -1,0 +1,50 @@
+{
+  "configurations": [
+    {
+      "board": "ESP32-DevKitC",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44",
+      "status": "PORT_INCOMPLETE"
+    },
+    {
+      "board": "XIAO ESP32C3",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44",
+      "status": "PORT_INCOMPLETE"
+    },
+    {
+      "board": "nRF52840 DK",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44",
+      "status": "PORT_INCOMPLETE"
+    },
+    {
+      "board": "Pico 2 W",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44",
+      "status": "PORT_INCOMPLETE"
+    },
+    {
+      "board": "NUCLEO-L432KC",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44",
+      "status": "PORT_INCOMPLETE"
+    }
+  ],
+  "pareto": []
+}

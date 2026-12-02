@@ -1,0 +1,95 @@
+{
+  "schema_version": 2,
+  "status": "NOT_RUN",
+  "roles": [
+    "endpoint",
+    "full_benchmark"
+  ],
+  "profiles": [
+    "radio_off",
+    "sensor_and_network",
+    "session_and_update"
+  ],
+  "warmup": 10,
+  "repetitions": 100,
+  "physical_boots": 3,
+  "requirements": {
+    "ram_reserve_fraction": 0.2,
+    "latency_us": null,
+    "energy_j": null,
+    "flash_budget_bytes": null
+  },
+  "boards": [
+    {
+      "board": "ESP32-DevKitC",
+      "status": "NOT_RUN"
+    },
+    {
+      "board": "XIAO ESP32C3",
+      "status": "PORT_INCOMPLETE"
+    },
+    {
+      "board": "nRF52840 DK",
+      "status": "PORT_INCOMPLETE"
+    },
+    {
+      "board": "Pico 2 W",
+      "status": "PORT_INCOMPLETE"
+    },
+    {
+      "board": "NUCLEO-L432KC",
+      "status": "PORT_INCOMPLETE"
+    }
+  ],
+  "note": "Exact SKU, revision, supply, entropy path and budgets must be recorded before hardware admission. No board is declared feasible.",
+  "limits": {
+    "latency_us": null,
+    "ram_bytes": null,
+    "flash_bytes": null,
+    "energy_j": null,
+    "minimum_attempts": 100,
+    "minimum_boots": 3
+  },
+  "configurations": [
+    {
+      "board": "ESP32-DevKitC",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44"
+    },
+    {
+      "board": "XIAO ESP32C3",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44"
+    },
+    {
+      "board": "nRF52840 DK",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44"
+    },
+    {
+      "board": "Pico 2 W",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44"
+    },
+    {
+      "board": "NUCLEO-L432KC",
+      "environment": "hardware",
+      "port_status": "incomplete",
+      "role": "endpoint",
+      "profile": "radio_off",
+      "suite": "ML-KEM-512/ML-DSA-44"
+    }
+  ]
+}

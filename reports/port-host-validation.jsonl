@@ -1,0 +1,16 @@
+{"event": "host_port_harness_validation", "signing": false, "status": "PASS", "timing_source": "host_process_cpu_clock"}
+{"schema_version":2,"environment":"host","algorithm":"ML-KEM","parameter_set":"512","operation":"keygen","iteration":0,"elapsed_us":558,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-KEM","parameter_set":"512","operation":"encapsulate","iteration":0,"elapsed_us":474,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-KEM","parameter_set":"512","operation":"decapsulate","iteration":0,"elapsed_us":49,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-DSA","parameter_set":"44","operation":"verify","iteration":0,"elapsed_us":204,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-DSA","parameter_set":"44","operation":"verify_tampered","iteration":0,"elapsed_us":131,"cpu_cycles":null,"status":"PASS"}
+{"event":"port_selftest_complete","environment":"host","status":"PASS"}
+{"event": "host_port_harness_validation", "signing": true, "status": "PASS", "timing_source": "host_process_cpu_clock"}
+{"schema_version":2,"environment":"host","algorithm":"ML-KEM","parameter_set":"512","operation":"keygen","iteration":0,"elapsed_us":614,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-KEM","parameter_set":"512","operation":"encapsulate","iteration":0,"elapsed_us":462,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-KEM","parameter_set":"512","operation":"decapsulate","iteration":0,"elapsed_us":45,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-DSA","parameter_set":"44","operation":"verify","iteration":0,"elapsed_us":209,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-DSA","parameter_set":"44","operation":"verify_tampered","iteration":0,"elapsed_us":121,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-DSA","parameter_set":"44","operation":"keygen","iteration":0,"elapsed_us":526,"cpu_cycles":null,"status":"PASS"}
+{"schema_version":2,"environment":"host","algorithm":"ML-DSA","parameter_set":"44","operation":"sign","iteration":0,"elapsed_us":1348,"cpu_cycles":null,"status":"PASS"}
+{"event":"port_selftest_complete","environment":"host","status":"PASS"}

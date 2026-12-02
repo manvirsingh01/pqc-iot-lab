@@ -1,0 +1,47 @@
+menu "PQC IoT experiment"
+config PQC_REPETITIONS
+    int "Measured repetitions"
+    range 1 10000
+    default 100
+config PQC_WARMUP
+    int "Warm-up repetitions"
+    range 0 100
+    default 10
+config PQC_STACK_BYTES
+    int "Crypto task stack capacity (bytes)"
+    range 32768 131072
+    default 65536
+config PQC_SIMULATION
+    bool "Label output as simulation"
+    default y
+config PQC_NETWORK
+    bool "Run Wi-Fi authenticated gateway demo after benchmarks"
+    default n
+    select MBEDTLS_HKDF_C
+config PQC_WIFI_SSID
+    string "Wi-Fi SSID"
+    default "Wokwi-GUEST"
+    depends on PQC_NETWORK
+config PQC_WIFI_PASSWORD
+    string "Wi-Fi password (local sdkconfig only)"
+    default ""
+    depends on PQC_NETWORK
+config PQC_GATEWAY_HOST
+    string "Gateway address (Wokwi private gateway: host.wokwi.internal)"
+    default "host.wokwi.internal"
+    depends on PQC_NETWORK
+config PQC_GATEWAY_PORT
+    int "Gateway TCP port"
+    range 1 65535
+    default 8765
+    depends on PQC_NETWORK
+config PQC_FULL_ROLE
+    bool "Benchmark ML-DSA key generation and signing"
+    default n
+config PQC_LOW_RAM
+    bool "Use upstream ML-DSA reduced RAM configuration"
+    default n
+config PQC_INSTRUMENTED
+    bool "Record cycle counter and operation-window heap lows"
+    default n
+endmenu

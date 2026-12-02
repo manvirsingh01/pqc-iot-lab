@@ -1,0 +1,22 @@
+{
+  "mlkem-native": {
+    "repository": "https://github.com/pq-code-package/mlkem-native.git",
+    "commit": "efad37719b1dd43af185070b9ec69a5c8005c7e0",
+    "parameter_set": 512,
+    "backend": "portable C"
+  },
+  "mldsa-native": {
+    "repository": "https://github.com/pq-code-package/mldsa-native.git",
+    "commit": "e3682dd65f65ef3172c9ee576f2298ddceb25e6c",
+    "parameter_set": 44,
+    "backend": "portable C"
+  },
+  "host": {"compiler": "Apple clang 21.0.0", "python": "3.9.6", "cryptography": "44.0.3"},
+  "esp-idf": {
+    "version": "v5.5.1",
+    "commit": "fcae32885b0296b32044cb99ecbdc50d98dddb83",
+    "compiler": "xtensa-esp-elf GCC 14.2.0_20241119",
+    "status": "ESP32 self-test build validated and executed in QEMU"
+  },
+  "qemu": {"version": "esp_develop_9.0.0_20240606", "target": "esp32"}
+}

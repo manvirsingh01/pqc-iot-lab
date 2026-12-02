@@ -1,0 +1,16 @@
+.venv/
+.toolchains/
+firmware/main/gateway_key.h
+firmware/sdkconfig.local
+build/
+build-network/
+__pycache__/
+*.pyc
+.secrets/
+firmware/sdkconfig
+firmware/managed_components/
+firmware/build-network/
+results/raw/*
+!results/raw/.gitkeep
+results/processed/*
+!results/processed/.gitkeep

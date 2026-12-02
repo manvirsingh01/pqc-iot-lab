@@ -1,0 +1,10 @@
+{
+  "build": {
+    "bytes": 229120,
+    "sha256": "061e55331db72019242cd7d8521876dedc32436e9ab35e448ece8536ebde9aea"
+  },
+  "build-network": {
+    "bytes": 806288,
+    "sha256": "24c78db468610b20ea1ab6119d090b9c5cfa12c8f64512e51a2117746b542a37"
+  }
+}
