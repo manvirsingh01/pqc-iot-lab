@@ -10,7 +10,7 @@ def main():
     lock=json.loads((ROOT/"dependencies.lock").read_text())
     for name in ("mlkem-native","mldsa-native"):
         target=ROOT/"third_party"/name; item=lock[name]
-        if not target.exists():
+        if not target.exists() or (target.is_dir() and not any(target.iterdir())):
             if a.check: raise SystemExit("missing dependency: "+name)
             target.parent.mkdir(parents=True,exist_ok=True)
             subprocess.run(["git","clone","--no-checkout",item["repository"],str(target)],check=True)

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -e
+cd "$(dirname "$0")/.."
+
+usage() {
+    cat <<'HELP'
+Usage: hardware-lab/esp32 COMMAND [ARGUMENTS]
+
+  setup-linux                    Install Debian/Ubuntu dependencies and ESP-IDF
+  check PORT                     Probe the original ESP32 bootloader over USB
+  install-pqc PORT               Flash physical ML-KEM / ML-DSA firmware
+  install-full PORT              Probe and flash full PQC signing and Wi-Fi firmware
+  check-full PORT                Verify all seven operations, image checks and gateway ACK
+  install-classical PORT         Flash classical ECDSA P-256 benchmark firmware
+  check-pqc PORT                 Verify physical PQC self-tests after reset
+  bench-pqc PORT                 Run installed PQC firmware and export events.csv
+  bench-classical PORT           Run installed P-256 firmware and export events.csv
+  ports                         List serial devices on Linux or macOS
+  build [offline|wifi|full]           Compile physical ESP32 firmware (default offline)
+  configure [wifi|full]           Edit Wi-Fi and gateway settings in ESP-IDF
+  flash PORT [offline|wifi|full]      Write firmware to the explicitly selected ESP32
+  capture PORT [DIRECTORY]       Record serial logs and JSONL until Ctrl-C
+  gateway LAN_IP                Start the secure TCP gateway on port 8765
+  summary [DIRECTORY]            Export captured records to CSV
+HELP
+}
+
+command=${1:-help}
+if [ "$#" -gt 0 ]; then shift; fi
+records=results/raw/esp32-hardware
+host_python=.venv/bin/python
+case "$command" in
+    help|-h|--help) usage; exit ;;
+    ports) [ "$#" -eq 0 ] && exec "$host_python" -m serial.tools.list_ports -v ;;
+    setup-linux) [ "$#" -eq 0 ] && exec hardware-lab/setup-linux ;;
+    check-full|check-pqc|bench-pqc|bench-classical)
+        [ "$#" -eq 1 ] && exec "$host_python" hardware-lab/run_board.py "$command" "$1" ;;
+    check|install-classical|install-full|install-pqc)
+        [ "$#" -eq 1 ] || { usage; exit 2; }
+        if [ -z "${IDF_PATH:-}" ]; then
+            if [ "$(uname)" = Darwin ]; then export PATH="/usr/bin:/bin:$PATH"; fi
+            export IDF_TOOLS_PATH="$PWD/.toolchains/espressif"
+            source .toolchains/esp-idf/export.sh
+        fi
+        python -m esptool --chip esp32 --port "$1" chip_id
+        case "$command" in
+            check) exit 0 ;;
+            install-full) exec hardware-lab/esp32 flash "$1" full ;;
+            install-pqc) exec hardware-lab/esp32 flash "$1" offline ;;
+            install-classical)
+                dir="$PWD/build/esp32-classical"
+                exec idf.py -C hardware-lab/classical -B "$dir" -D "SDKCONFIG=$dir/sdkconfig" -D SDKCONFIG_DEFAULTS=defaults -p "$1" flash ;;
+        esac ;;
+    capture)
+        if [ "$#" -ge 1 ] && [ "$#" -le 2 ]; then
+            exec "$host_python" scripts/collect_serial.py "$1" "${2:-$records}"
+        fi ;;
+    gateway)
+        if [ "$#" -eq 1 ]; then
+            make
+            exec "$host_python" -m host.gateway --key .secrets/gateway/secret.key --bind "$1" --port 8765
+        fi ;;
+    summary)
+        if [ "$#" -le 1 ]; then
+            exec "$host_python" scripts/analyse_results.py "${1:-$records}" --output results/processed/esp32-hardware.csv
+        fi ;;
+    configure|build|flash)
+        port=
+        case "$command" in
+            configure) [ "$#" -le 1 ] || { usage; exit 2; }; profile=${1:-wifi} ;;
+            build) [ "$#" -le 1 ] || { usage; exit 2; }; profile=${1:-offline} ;;
+            flash)
+                if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ ! -c "$1" ]; then
+                    echo "Select a connected serial device from hardware-lab/esp32 ports." >&2
+                    exit 2
+                fi
+                port=$1
+                profile=${2:-offline}
+                ;;
+        esac
+
+        defaults=sdkconfig.defaults
+        case "$profile" in
+            offline) build_dir="$PWD/build/esp32-hardware" ;;
+            wifi|full)
+                build_dir="$PWD/build/esp32-hardware-network"
+                defaults="$defaults;sdkconfig.network"
+                if [ "$profile" = full ]; then
+                    build_dir="$PWD/build/esp32-hardware-full"
+                    defaults="$defaults;sdkconfig.study"
+                fi
+                make
+                if [ ! -f .secrets/gateway/public.key ] && [ ! -f .secrets/gateway/secret.key ]; then
+                    "$host_python" -m host.signer keygen .secrets/gateway
+                fi
+                "$host_python" scripts/provision_gateway.py .secrets/gateway/public.key
+                ;;
+            *) usage; exit 2 ;;
+        esac
+
+        if [ -z "${IDF_PATH:-}" ]; then
+            if [ "$(uname)" = Darwin ]; then export PATH="/usr/bin:/bin:$PATH"; fi
+            export IDF_TOOLS_PATH="$PWD/.toolchains/espressif"
+            source .toolchains/esp-idf/export.sh
+        fi
+        idf_args=(-C firmware -B "$build_dir" -D "SDKCONFIG=$build_dir/sdkconfig"
+                  -D "SDKCONFIG_DEFAULTS=$defaults;$PWD/hardware-lab/esp32.defaults")
+        if [ "$command" = configure ]; then
+            exec idf.py "${idf_args[@]}" menuconfig
+        fi
+        if [ "$profile" = wifi ] && ! grep -q '^CONFIG_PQC_NETWORK=y$' "$build_dir/sdkconfig" 2>/dev/null; then
+            echo "Run hardware-lab/esp32 configure and save your Wi-Fi and gateway settings first." >&2
+            exit 2
+        fi
+        if [ "$command" = flash ]; then
+            if [ "$profile" = full ]; then
+                config="$build_dir/sdkconfig"
+                if ! grep -qx 'CONFIG_PQC_FULL_ROLE=y' "$config" ||
+                   ! grep -qx 'CONFIG_PQC_NETWORK=y' "$config" ||
+                   grep -Eq '^CONFIG_PQC_(SIMULATION=y|WIFI_SSID="(Wokwi-GUEST|)"|GATEWAY_HOST="(host.wokwi.internal|)")$' "$config"; then
+                    echo "Run hardware-lab/esp32 configure full. Enable signing and networking, disable simulation, and set your SSID and gateway host." >&2
+                    exit 2
+                fi
+            fi
+            exec idf.py "${idf_args[@]}" -p "$port" flash
+        fi
+        exec idf.py "${idf_args[@]}" build
+        ;;
+esac
+usage >&2
+exit 2

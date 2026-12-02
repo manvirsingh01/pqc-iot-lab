@@ -180,6 +180,15 @@ class Handler(BaseHTTPRequestHandler):
         if path in assets:
             filename, kind = assets[path]
             return self.send_content(200, (STATIC / filename).read_bytes(), kind)
+        hardware_assets = {
+            "/hardware/": ("hardware-lab/index.html", "text/html; charset=utf-8"),
+            "/hardware/style.css": ("hardware-lab/style.css", "text/css; charset=utf-8"),
+            "/hardware/esp32.defaults": ("hardware-lab/esp32.defaults", "text/plain; charset=utf-8"),
+            "/docs/ESP32_HARDWARE_GUIDE.md": ("docs/ESP32_HARDWARE_GUIDE.md", "text/plain; charset=utf-8"),
+        }
+        if path in hardware_assets:
+            filename, kind = hardware_assets[path]
+            return self.send_content(200, (ROOT / filename).read_bytes(), kind)
         return self.send_content(404, {"error": "Not found."})
 
     def do_POST(self):

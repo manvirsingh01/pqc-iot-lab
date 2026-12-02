@@ -22,9 +22,9 @@ Prepared 14 November 2026. Source verification date: 14 November 2026. Project d
 
 Determine the smallest **tested** IoT configuration that can reliably perform standardized ML-KEM key establishment and ML-DSA authentication/firmware verification while meeting declared workload, memory, latency and energy limits. A smaller board outline is not necessarily a smaller computational configuration.
 
-This guide uses the supplied `Untitled document.pdf` (successfully extracted and read), `PQC_IoT_Implementation_and_Simulation_Plan.md`, current source code, `README.md`, `dependencies.lock`, and `reports/STATUS.md`. The referenced ChatGPT conversation contained the original request but no additional attachments or implementation answer. The PDF requires execution time, peak memory, energy, communication overhead, reliability, minimum tested resources, and matched classical comparisons. Those requirements drive the workflow below.
+This guide uses the supplied `Untitled document.pdf` (successfully extracted and read), `PQC_IoT_Implementation_and_Simulation_Plan.md`, current source code, `README.md`, `dependencies.lock`, and `docs/STATUS.md`. The referenced ChatGPT conversation contained the original request but no additional attachments or implementation answer. The PDF requires execution time, peak memory, energy, communication overhead, reliability, minimum tested resources, and matched classical comparisons. Those requirements drive the workflow below.
 
-The earlier plan's statement that no implementation exists is historical. Current project files take precedence for implementation status. No hardware was flashed, no new board port was implemented, and no physical performance measurement was made while preparing this document. Commands for existing functionality are separated from templates for future ports. Public specifications establish capacity and software support, not PQC performance.
+The earlier plan's statement that no implementation exists is historical. Current project files take precedence for implementation status. No hardware was flashed and no physical performance measurement was made. Zephyr/Pico source integrations now exist, but have not been built with their target SDKs. The shared port harness has been compiled and executed on the host in endpoint and signing-enabled modes. Commands for existing functionality are separated from templates for future ports. Public specifications establish capacity and software support, not PQC performance.
 
 ### Existing project versus proposed work
 
@@ -33,12 +33,41 @@ The earlier plan's statement that no implementation exists is historical. Curren
 | Algorithms | Portable C ML-KEM-512 and ML-DSA-44 through `shared/crypto_adapter.c` | Additional parameter sets and alternative backends |
 | Host | Build, vectors, tests, gateway/device demo, benchmark scripts | Independent standardized vectors; matched MCU classical implementation |
 | ESP32 | ESP-IDF self-test and Wi-Fi builds; firmware verification; saved QEMU run | Physical execution, radio and energy evidence |
-| MCU operations | KEM keygen/encapsulation/decapsulation; valid/invalid ML-DSA verification | On-device ML-DSA keygen/sign benchmark |
-| Transport | Authenticated application protocol over TCP, AES-GCM records | MQTT bridge; BLE/serial/Thread adapters; multi-client service |
+| MCU operations | KEM keygen/encapsulation/decapsulation; valid/invalid ML-DSA verification | Physical signing measurements; original ESP32 signing instrumentation |
+| Transport | Authenticated TCP/AES-GCM; optional loopback MQTT bridge; bounded multi-client workers | Live broker validation; BLE/serial/Thread drivers |
 | Firmware | Signed manifest and streaming image verification | Protected rollback state, bootloader enforcement, OTA staging/activation |
 | Measurements | Elapsed microseconds, lifetime minimum free heap, task stack estimate | Hardware cycles, operation-local memory peaks, physical energy |
 
-`reports/STATUS.md` reports 500 QEMU operations without failures, a 65,536-byte crypto task stack, 30,532-byte maximum observed stack-use estimate, and 226,320-byte lifetime minimum free heap for the standalone image. It reports a 229,120-byte application binary, 16,888-byte static DRAM and 50,083-byte IRAM. **These are prior build/simulation observations, not physical measurements or universal requirements.** Wi-Fi, signing, different compilers and other architectures can change them. See `reports/build-artifacts.json` and the original raw runs for provenance.
+`docs/STATUS.md` reports 500 QEMU operations without failures, a 65,536-byte crypto task stack, 30,532-byte maximum observed stack-use estimate, and 226,320-byte lifetime minimum free heap for the standalone image. It reports a 229,120-byte application binary, 16,888-byte static DRAM and 50,083-byte IRAM. **These are prior build/simulation observations, not physical measurements or universal requirements.** Wi-Fi, signing, different compilers and other architectures can change them. See `reports/build-artifacts.json` and the original raw runs for provenance.
+
+### Current local validation and unresolved gates
+
+The supplied progress notes have been reconciled against files, rather than appended as contradictory status fragments. Current evidence:
+
+| Component | Evidence available now | Remaining gate |
+|---|---|---|
+| Python project/guide tests | 20 tests pass; `reports/device-guide-tests.log` | Live broker, worker saturation and physical networking tests |
+| Common low-RAM port harness | Host compiler/execution passes endpoint (5 operations) and signing-enabled (7 operations), with final completion checks; `reports/port-host-validation.jsonl` | Zephyr/Pico SDK compilation and on-device validation |
+| Environment labels | CMake default `unclassified`; explicit hardware/simulation/host selection | Verify actual environment against run provenance |
+| Campaign evaluator | Missing counters/budgets cannot pass; negative/nonfinite measurements rejected; minimum boots enforced; different roles/profiles/suites not compared in Pareto ranking | Populate real measured evidence and application budgets |
+| Campaign template | Runs through evaluator without schema error; no configuration passes; `reports/campaign-evaluation.json` | Exact hardware inventory and complete measurements |
+| Fragment reassembly | Ordered bounded parser exists; basic reassembly/conflict test passes | Driver integration, broader expiry/fault tests and radio evidence |
+| MQTT/concurrency | Source implementations exist; schema tests pass | Live broker/reconnect/shutdown and concurrency stress validation |
+| Independent ACVP / protected OTA | Not implemented | Pinned independent vectors; selected board boot chain and protected state; power-loss tests |
+
+Reproduce the local checks:
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+python3 scripts/check_port_selftest.py
+python3 scripts/evaluate_campaign.py experiments/hardware/campaign.json
+```
+
+`check_port_selftest.py` compiles the actual common C harness against the pinned libraries and OS RNG. Its timer is the host process CPU clock, not MCU wall time. It validates control flow and both compile modes, not target SDK compatibility, stack safety or device performance. Final `port_selftest_complete` must pass; primitive return-code records alone cannot establish successful key agreement or generated-signature verification.
+
+The evaluator expects `limits` and `configurations`, now included in the campaign template. Each measured configuration requires explicit correctness, attempts, failures, resets, physical_boots and finite nonnegative latency/RAM/flash/energy values. It defaults to at least 100 attempts and 3 boots. Limits remain null until requirements are set. Its PASS means those numeric gates passed; it does not independently authenticate evidence or prove trusted boot. Missing role/profile/suite metadata must be completed before scientific comparison.
+
+Zephyr (`west`), Pico SDK configuration and Mosquitto are unavailable in the current environment. Target SDK builds, physical energy/radio data, on-device signing measurements, cycle/heap instrumentation, additional parameter sets, Teensy/isolated C3 ports, and hardware-rooted OTA therefore remain open. They are explicit acceptance gates, not resolved by changing a Markdown checkbox. The original ESP32 artifacts and historical evidence remain unchanged.
 
 ### Recommended first campaign
 
@@ -166,7 +195,7 @@ Other practical families worth adding after a representative campaign include ST
 
 ## 4. Common porting contract
 
-Keep the existing implementation as the baseline. Add platform files rather than copying different cryptography into each SDK. Proposed directories such as `ports/zephyr/` and `ports/pico/` below do **not** yet exist.
+Keep the original ESP32 implementation as the baseline. `ports/zephyr/` and `ports/pico/` now contain initial source integrations sharing `ports/common/selftest.c` and the pinned crypto sources. They are not target-SDK or hardware validated. Both select the low-RAM ML-DSA configuration, so compare them separately from the original baseline.
 
 Reuse these files:
 
@@ -251,14 +280,18 @@ west build -p always -b nrf52840dk/nrf52840 zephyr/samples/hello_world
 west flash
 ```
 
-Create `ports/zephyr/` containing `CMakeLists.txt`, `prj.conf`, main test code, RNG/time adapters and board overlays. Its CMake should `find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})`, declare the project, add the shared/vendor C sources and include paths to `app`, and apply the fixed parameter definitions. Add a suitably measured worker stack; enable serial output and entropy/CSPRNG support for the chosen board. Do not globally set a 64 KiB stack on a 64 KiB device.
+The existing `ports/zephyr/` includes CMake integration, CSPRNG adapter, console configuration and a 24 KiB main stack. This reservation is an initial setting, not a validated stack requirement. Board overlays and transport drivers remain to be added. Timing currently uses kernel uptime ticks converted to microseconds; small operations may quantize to zero. It is not CPU-cycle instrumentation.
 
-Once the port exists, the build template is:
+In a configured Zephyr workspace, build the existing port using its absolute path:
 
 ```sh
-west build -p always -b nrf52840dk/nrf52840 /absolute/path/to/project/ports/zephyr
+west build -p always -b nrf52840dk/nrf52840 /absolute/path/to/project/ports/zephyr -- -DPQC_ENVIRONMENT=hardware
 west flash
+# A separate build can enable full-role smoke tests:
+west build -p always -b nrf52840dk/nrf52840 /absolute/path/to/project/ports/zephyr -- -DPQC_ENVIRONMENT=hardware -DPQC_BENCH_SIGNING=ON
 ```
+
+Use `PQC_ENVIRONMENT=simulation` for emulation. The default is `unclassified`, deliberately preventing an unconfigured run from becoming hardware evidence. Signing allocates additional static key/signature buffers and needs fresh stack validation. Its single smoke-test iteration is not a statistical benchmark campaign.
 
 Use the exact selectors in section 3. Nordic DKs generally provide an onboard debugger; use the board page's supported runner and its installed tools. STM32 Nucleo uses onboard ST-LINK and supported OpenOCD/STM32CubeProgrammer runners. NXP may use LinkServer, J-Link or pyOCD depending on board firmware and SDK; choose from the actual board page, not a guessed runner.
 
@@ -277,22 +310,22 @@ Zephyr's OS cycle APIs can expose timer ticks rather than CPU instruction cycles
 
 ### 5.3 Pico SDK: RP2040 and RP2350
 
-Use a pinned [Pico SDK](https://github.com/raspberrypi/pico-sdk), matching submodules, CMake/Ninja and the correct Arm or RISC-V compiler. Add `ports/pico/` with the shared C sources, the same definitions, a C/C++ entry point, serial logger, time/entropy adapters, and `pico_add_extra_outputs`. Link `pico_stdlib`; wireless builds additionally require the chosen CYW43/lwIP integration. Implement the existing protocol with lwIP callbacks or a supported socket layer; the current ESP socket source does not compile unchanged.
+Use a pinned [Pico SDK](https://github.com/raspberrypi/pico-sdk), matching submodules, CMake/Ninja and the correct Arm or RISC-V compiler. The existing `ports/pico/` links the shared low-RAM self-test with `pico_stdlib` and USB/UART output. It requires an explicitly supplied reviewed `randombytes` implementation; there is no insecure fallback. Wireless builds still require new CYW43/lwIP integration. Implement the existing protocol with lwIP callbacks or a supported socket layer; the current ESP socket source does not compile unchanged.
 
-After that port exists:
+With the Pico SDK installed and a reviewed entropy provider available:
 
 ```sh
-cmake -S ports/pico -B build/pico -DPICO_BOARD=pico
+cmake -S ports/pico -B build/pico -DPICO_BOARD=pico -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
 cmake --build build/pico
-cmake -S ports/pico -B build/pico-w -DPICO_BOARD=pico_w
+cmake -S ports/pico -B build/pico-w -DPICO_BOARD=pico_w -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
 cmake --build build/pico-w
-cmake -S ports/pico -B build/pico2 -DPICO_BOARD=pico2
+cmake -S ports/pico -B build/pico2 -DPICO_BOARD=pico2 -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
 cmake --build build/pico2
-cmake -S ports/pico -B build/pico2-w -DPICO_BOARD=pico2_w
+cmake -S ports/pico -B build/pico2-w -DPICO_BOARD=pico2_w -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
 cmake --build build/pico2-w
 ```
 
-Set `PICO_SDK_PATH` according to the SDK setup first. Load UF2 using BOOTSEL or a supported `picotool`/SWD workflow. For RP2350 RISC-V, use the SDK's `PICO_PLATFORM=rp2350-riscv` configuration with its supported compiler in a new build directory. The selector is documented in the [official Pico examples](https://github.com/raspberrypi/pico-examples/blob/master/README.md). Keep core 1 idle for the first comparison. Use the SDK microsecond timer on RP2040; it has no Cortex-M DWT cycle counter. On wireless boards choose polling/background/lwIP-RTOS mode explicitly, service networking during long operations, and report that mode.
+Set `PICO_SDK_PATH` according to the SDK setup first. Add `-DPQC_BENCH_SIGNING=ON` for the optional signing smoke test and validate linker stack capacity before execution. Use `-DPQC_ENVIRONMENT=simulation` for a simulated board; the default is `unclassified`. Selecting a W board alone does not enable networking in this port. Load UF2 using BOOTSEL or a supported `picotool`/SWD workflow. For RP2350 RISC-V, use the SDK's `PICO_PLATFORM=rp2350-riscv` configuration with its supported compiler in a new build directory. The selector is documented in the [official Pico examples](https://github.com/raspberrypi/pico-examples/blob/master/README.md). Keep core 1 idle for the first comparison. Use the SDK microsecond timer on RP2040; it has no Cortex-M DWT cycle counter. On wireless boards choose polling/background/lwIP-RTOS mode explicitly, service networking during long operations, and report that mode.
 
 ### 5.4 Teensy, SAMD and TI routes
 
@@ -311,7 +344,7 @@ Perform these steps on every compiler/backend/parameter-set configuration before
 1. Save source revisions, compiler flags, board identity and ELF/map hashes. Run host vectors first. Bring up serial logging and a watchdog/reset report on the device.
 2. Run deterministic known-answer fixtures using **test-only** injected randomness. Include standardized independent coverage from a pinned [NIST ACVP source](https://github.com/usnistgov/ACVP-Server), preserving vector version and context/prehash mode. Adapt the vector format explicitly; it is not a drop-in replacement for the project's upstream fixture script.
 3. ML-KEM: keypair → encapsulate → decapsulate → compare 32-byte secrets. Check API return values. Test malformed public keys/lengths at the wrapper boundary. Flip a ciphertext byte: implicit rejection generally returns a pseudorandom shared secret rather than a useful “invalid ciphertext” error. Expect session key confirmation to fail, not necessarily `decapsulate` to return failure.
-4. ML-DSA: generate a keypair and sign on the host; verify on the MCU with the exact context. Reject changed message, signature, key, context and invalid lengths. On capable devices add **separate** ML-DSA keygen and signing operations, verify their outputs on the host, and measure signing distributions. Existing MCU firmware does not yet benchmark those two operations.
+4. ML-DSA: generate a keypair and sign on the host; verify on the MCU with the exact context. Reject changed message, signature, key, context and invalid lengths. On capable devices add **separate** ML-DSA keygen and signing operations, verify their outputs on the host, and measure signing distributions. The common Zephyr/Pico harness now includes these operations behind `PQC_BENCH_SIGNING=ON`, tested only on the host. Original ESP32 firmware still lacks signing instrumentation. Device repetition/distribution collection remains unfinished.
 5. Cross-check MCU KEM output with the host peer using controlled test vectors, then run a live-entropy authenticated exchange. Never include keys/shared secrets in ordinary result logs.
 6. Run valid/modified firmware fixtures, wrong target, older version, truncated image, excessive lengths and failed reads. Ensure all errors return without activation.
 7. Only after correctness passes, collect timing distributions. Keep a result checksum/validation outside timed sections to prevent dead-code removal.
@@ -354,27 +387,27 @@ Offline firmware publisher -- signed manifest + image --> transport/cache
 
 The existing gateway authenticates **itself to the device**, not the device to the gateway. An IP address or MQTT topic containing a device name is not device authentication. For experiments tag results by provisioned physical test setup. For deployments add a reviewed device-authentication mechanism and bind identity to the transcript before authorizing per-device topics.
 
-MQTT is not implemented in this repository. Start with a gateway-side bridge because it avoids adding another client stack to the MCU and preserves the current TCP experiment. The gateway is a trusted decryption endpoint; the gateway-to-broker connection has its own security boundary. Running MQTT over ordinary TLS does not by itself provide PQC on that leg. [MQTT 5 specification](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html).
+An optional loopback MQTT bridge is implemented in `host/mqtt_bridge.py`, integrated with `host/gateway.py`; live broker validation remains pending. The bridge avoids adding another client stack to the MCU and preserves the current TCP experiment. The gateway is a trusted decryption endpoint; the gateway-to-broker connection has its own security boundary. Running MQTT over ordinary TLS does not by itself provide PQC on that leg. [MQTT 5 specification](https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html).
 
-### 7.2 Concrete bridge implementation plan
+### 7.2 Existing MQTT bridge: usage and remaining validation
 
-Create a separate bridge module and integrate it where `host/gateway.py` currently prints the validated `session.receive()` payload. Do not parse printed Python dictionaries as the production interface.
+The bridge validates a bounded telemetry object, uses a bounded volatile queue and publishes with QoS 1, retained false. `requirements-mqtt.txt` pins Paho 2.1.0. It uses the version-2 callback API and reconnect backoff. The gateway calls the bridge after authenticated record decryption and before its encrypted ACK. ACK means **queue acceptance**, not broker delivery. Queue-full closes the session without that ACK. PUBACK events include session, sequence and timestamp. [Paho API](https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html).
 
-1. Pin `paho-mqtt` to a tested version; use its documented callback API version. Create a client with `mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)`, configure authentication/TLS if remote, connect, and service its network loop. [Paho client API](https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html).
-2. Parse the received application record against a bounded schema; attach experiment ID, session ID and receive time. Set a hard queue size and documented overflow policy. Avoid blocking crypto timing on broker I/O.
-3. Publish telemetry under `pqc-iot/<experiment>/<provisioned-device>/telemetry`, QoS 1, retained false. Deduplicate at the consumer using session/sequence identity. Publish public benchmark summaries under a separate `bench` topic; never publish private keys or entropy traces.
-4. Decide ACK semantics: acknowledgment of gateway acceptance versus broker PUBACK are different events. Save both timestamps if measuring end-to-end delivery. Current firmware expects a simple encrypted `ack` and sends one sample per session.
-5. Add broker disconnect/reconnect, duplicate delivery, queue full, invalid payload and clean shutdown tests. Do not retransmit an old protected record under a new session key. Existing gateway is single-connection-at-a-time; add bounded concurrency deliberately for multi-device tests.
-
-For an isolated local broker, a proposed `mosquitto-lab.conf` is:
-
-```conf
-listener 1883 127.0.0.1
-allow_anonymous true
-persistence false
+```sh
+. .venv/bin/activate
+python -m pip install -r requirements-mqtt.txt
+mosquitto -c experiments/mosquitto-lab.conf -v
+# In a second terminal with the same environment:
+python -m host.gateway --key .secrets/gateway/secret.key --mqtt --experiment trial --device-label lab-board --max-clients 4
+# In a third terminal:
+mosquitto_sub -h 127.0.0.1 -t 'pqc-iot/#' -v
 ```
 
-After installing Mosquitto, launch `mosquitto -c mosquitto-lab.conf -v` and observe with `mosquitto_sub -h 127.0.0.1 -t 'pqc-iot/#' -v`. This example intentionally binds only loopback. A broker exposed to a LAN requires explicit authentication, topic ACLs and an appropriately configured TLS listener. Preserve its config and version in provenance. [Mosquitto configuration](https://mosquitto.org/man/mosquitto-conf-5.html).
+`experiments/mosquitto-lab.conf` binds only loopback. Remote broker access is unsupported by the bridge until authentication, TLS and ACL settings are implemented. Provisioned device labels are not authenticated identities. The gateway serves at most the configured concurrent clients (1–32); excess connections are closed. [Mosquitto configuration](https://mosquitto.org/man/mosquitto-conf-5.html).
+
+Telemetry topics are `pqc-iot/<experiment>/<device-label>/telemetry`. Consumers must deduplicate by session ID and sequence; queue contents can be lost on shutdown/crash. The bridge waits a bounded time at shutdown and reports unconfirmed messages. Its local schema tests pass, but reconnect, delivery and shutdown behavior have not been proven against a live broker here.
+
+Required live validation: launch broker and subscriber; send a real project device record; correlate encrypted ACK with queue acceptance and PUBACK with delivery; stop/restart broker during queued messages; exceed queue capacity; verify duplicate handling and pending counts; saturate gateway workers and interrupt shutdown. Preserve subscriber and gateway logs. Mosquitto is not installed/on PATH in this environment; no delivery result is claimed.
 
 ### 7.3 Transport-specific work
 
@@ -533,7 +566,7 @@ Stress cases: repeated reconnects, duplicate/reordered/truncated frames, wrong s
 }
 ```
 
-This is a proposed schema, not the current collector schema. Extend parsers deliberately and retain raw records. Use null for unavailable measurements. Suggested statuses: PASS, FAIL_CORRECTNESS, FAIL_RAM, FAIL_FLASH, FAIL_DEADLINE, FAIL_RESET, PORT_INCOMPLETE, UNSUPPORTED_TRANSPORT, NOT_RUN. Never classify an unfinished port as a cryptographic impossibility.
+This is the full target schema; only a subset is emitted today. The common port harness emits schema version 2 and an explicit environment, and the analyser supports environment labels and mean latency. Cycle and operation-local memory instrumentation remain unfinished. Extend parsers deliberately and retain raw records. Use null for unavailable measurements. Suggested statuses: PASS, FAIL_CORRECTNESS, FAIL_RAM, FAIL_FLASH, FAIL_DEADLINE, FAIL_RESET, PORT_INCOMPLETE, UNSUPPORTED_TRANSPORT, NOT_RUN. Never classify an unfinished port as a cryptographic impossibility.
 
 Run matched ECDH/ECDSA P-256 benchmarks on the same MCU, SDK, workload, entropy and measurement boundary where supported. Record hardware acceleration and security assumptions. P-256 and the PQC suite are not identical constructions or identical security levels; compare operational costs transparently. Existing Python/OpenSSL host figures are not matched MCU results.
 
@@ -585,15 +618,15 @@ Do not combine algorithm changes, OS changes, compiler optimization and radio ch
 
 ## 12. Suggested repository additions and handover checklist
 
-These paths are proposals and are not claimed to exist:
+Current and proposed paths are distinguished below:
 
 ```text
-ports/zephyr/                 # application, overlays, RNG/time/transport adapters
-ports/pico/                   # Pico SDK application and adapters
-ports/teensy/                 # optional M7 reference port
-host/mqtt_bridge.py           # bounded gateway-to-broker publishing
-experiments/hardware/         # board/role/workload manifests
-reports/boards/               # inventory, memory maps, feasibility evidence
+ports/zephyr/                 # EXISTS: source integration; SDK build/networking pending
+ports/pico/                   # EXISTS: serial integration; reviewed external RNG required
+ports/teensy/                 # PROPOSED: not implemented
+host/mqtt_bridge.py           # EXISTS: loopback bridge; live validation pending
+experiments/hardware/         # EXISTS: campaign template; unknown limits remain null
+reports/boards/               # PROPOSED: physical board inventory/evidence
 results/raw/<run-id>/         # manifests, serial, traces, packet captures, hashes
 ```
 

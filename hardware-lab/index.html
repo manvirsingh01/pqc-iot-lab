@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Hardware Lab</title>
+<link rel="stylesheet" href="style.css">
+<nav aria-label="Workspace"><a href="/">Back to research console</a></nav>
+<h1>ESP32 Hardware Lab</h1>
+<p>Flash a physical ESP32, send encrypted telemetry over Wi-Fi, and capture the board’s serial measurements.</p>
+<section>
+<h2>Connect the board</h2>
+<p>Use a USB data cable to connect the Mac to the ESP32 development board. USB supplies power and carries serial logs. The board sends encrypted telemetry to the Mac through the local Wi-Fi network.</p>
+<pre>Mac ── USB data and power ── ESP32
+Mac gateway :8765 ── local Wi-Fi ── ESP32</pre>
+</section>
+<section>
+<h2>Build, flash, and collect results</h2>
+<pre>hardware-lab/esp32 ports
+hardware-lab/esp32 build
+hardware-lab/esp32 --help</pre>
+<p>Follow the hardware guide for the board port, gateway key, Wi-Fi setup, flashing commands, and CSV export. The present firmware generates synthetic sensor readings.</p>
+<p><a href="../docs/ESP32_HARDWARE_GUIDE.md">Open the hardware setup guide</a></p>
+<p><a href="esp32.defaults">View the hardware build defaults</a></p>
+</section>
+</html>

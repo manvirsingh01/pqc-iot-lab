@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -eu
+if ! command -v apt-get >/dev/null; then
+    echo "Automatic package installation supports Debian and Ubuntu." >&2
+    exit 1
+fi
+sudo apt-get update
+sudo apt-get install -y git wget flex bison gperf python3 python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0 build-essential
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python scripts/fetch_dependencies.py
+make
+mkdir -p .toolchains
+if [ ! -d .toolchains/esp-idf ]; then
+    git clone --recursive --branch v5.5.1 https://github.com/espressif/esp-idf.git .toolchains/esp-idf
+fi
+export IDF_TOOLS_PATH="$PWD/.toolchains/espressif"
+.toolchains/esp-idf/install.sh esp32

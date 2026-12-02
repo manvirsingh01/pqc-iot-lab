@@ -51,7 +51,7 @@ candidate and rejects an altered image. This is a host demonstration, not MCU si
 | Wokwi | Board diagram and configuration referencing compiled ESP-IDF artifacts |
 | Experiments | Independent host-process runs, JSONL/provenance, classical P-256 reference, CSV summaries, serial collection and instrument-trace integration |
 
-See [reports/STATUS.md](reports/STATUS.md) for validation evidence and remaining
+See [docs/STATUS.md](STATUS.md) for validation evidence and remaining
 physical experiments. No minimum viable hardware result is claimed yet.
 
 ## Separate gateway and host device
