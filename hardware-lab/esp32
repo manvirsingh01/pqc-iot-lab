@@ -7,6 +7,7 @@ usage() {
 Usage: hardware-lab/esp32 COMMAND [ARGUMENTS]
 
   setup-linux                    Install Debian/Ubuntu dependencies and ESP-IDF
+  system-check PORT              Check USB, host crypto, and a full live board run
   check PORT                     Probe the original ESP32 bootloader over USB
   install-pqc PORT               Flash physical ML-KEM / ML-DSA firmware
   install-full PORT              Probe and flash full PQC signing and Wi-Fi firmware
@@ -32,6 +33,18 @@ host_python=.venv/bin/python
 case "$command" in
     help|-h|--help) usage; exit ;;
     ports) [ "$#" -eq 0 ] && exec "$host_python" -m serial.tools.list_ports -v ;;
+    system-check)
+        [ "$#" -eq 1 ] || { usage; exit 2; }
+        if [ ! -x "$host_python" ]; then
+            echo "Install the host tools first with hardware-lab/esp32 setup-linux." >&2
+            exit 1
+        fi
+        hardware-lab/esp32 check "$1"
+        "$host_python" scripts/fetch_dependencies.py --check
+        PATH="$PWD/.venv/bin:$PATH" make test demo
+        hardware-lab/esp32 check-full "$1"
+        echo "PASS: ESP32 USB probe, host tests, board crypto, image checks and live gateway exchange."
+        exit 0 ;;
     setup-linux) [ "$#" -eq 0 ] && exec hardware-lab/setup-linux ;;
     check-full|check-pqc|bench-pqc|bench-classical)
         [ "$#" -eq 1 ] && exec "$host_python" hardware-lab/run_board.py "$command" "$1" ;;

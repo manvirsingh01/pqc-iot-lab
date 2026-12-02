@@ -180,3 +180,14 @@ hardware-lab/esp32 check-full "$PORT"
 ```
 
 The verifier waits for all seven measured operations in every repetition, both expected firmware verification decisions and the successful gateway session. It saves serial, JSONL and CSV evidence in the printed run directory. Use `hardware-lab/esp32 build full` for a compile-only check.
+
+## Check the complete system on Linux
+
+With the full firmware installed and the gateway running, execute
+`hardware-lab/esp32 system-check "$PORT"`. It first probes the original ESP32
+over USB, verifies pinned crypto dependencies, runs the host vectors, tests and
+demo, then resets the board for a fresh full-profile capture. The final PASS
+requires all stages to succeed. The command preserves the installed firmware.
+The board stage prints the directory containing its serial log, JSONL and CSV.
+Close other serial monitors first. If access is denied, check the port group
+with `ls -l "$PORT"` and use the serial permission instructions above.
