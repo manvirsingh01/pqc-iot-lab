@@ -257,3 +257,5 @@ copyright notices remain in their checkouts. `dependencies.lock` records exact
 commits. Vector checks use upstream fixtures and do not claim independent NIST
 certification. Additional board ports, final hardware campaigns, physical energy,
 and a defensible minimum configuration remain research work requiring equipment.
+
+The [benchmark methodology](BENCHMARK_METHODOLOGY.md) describes stage sequencing, frozen plans, GPIO joins, and campaign admission.

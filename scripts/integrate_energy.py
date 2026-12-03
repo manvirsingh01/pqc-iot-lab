@@ -27,9 +27,21 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("trace",type=Path); p.add_argument("--run-id",required=True)
     p.add_argument("--instrument",required=True); p.add_argument("--boundary",required=True)
+    p.add_argument("--calibration", help="Instrument calibration identifier or date")
+    p.add_argument("--sample-rate-hz", type=float)
+    p.add_argument("--dropped-samples", type=int)
+    p.add_argument("--series", choices=["radio-off", "connected-idle", "full-session"])
+    p.add_argument("--operation")
+    p.add_argument("--iteration", type=int)
     a=p.parse_args()
+    if a.sample_rate_hz is not None and not (math.isfinite(a.sample_rate_hz) and a.sample_rate_hz > 0):
+        p.error("sample rate must be finite and positive")
+    if a.dropped_samples is not None and a.dropped_samples < 0:
+        p.error("dropped samples must be nonnegative")
     with a.trace.open() as f: result=integrate(csv.DictReader(f))
     result.update(run_id=a.run_id,instrument=a.instrument,boundary=a.boundary,trace=str(a.trace))
-    print(json.dumps(result,indent=2))
+    result.update(calibration=a.calibration, sample_rate_hz=a.sample_rate_hz, dropped_samples=a.dropped_samples,
+                  series=a.series, operation=a.operation, iteration=a.iteration)
+    print(json.dumps(result,indent=2,allow_nan=False))
 
 if __name__ == "__main__": main()

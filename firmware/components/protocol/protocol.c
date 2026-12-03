@@ -49,7 +49,7 @@ typedef struct {
     uint8_t transcript[sizeof(domain)-1+834+802],keys[3][32];
 } workspace;
 
-int pqc_sensor_exchange(const char *host,int port,const uint8_t *trusted_pk) {
+static int exchange(const char *host,int port,const uint8_t *trusted_pk,int interrupt_after_hello) {
     int rc=-1,fd=-1; workspace *w=calloc(1,sizeof(*w));
     struct addrinfo hints={0},*addr=NULL; char service[8];
     uint8_t sid[16]={0},other[16],digest[32],mac[32],received[32];
@@ -65,6 +65,7 @@ int pqc_sensor_exchange(const char *host,int port,const uint8_t *trusted_pk) {
     if(pqc_kem_keypair(w->pk,w->sk)) goto done;
     w->hello[1]=1; esp_fill_random(w->hello+2,32); memcpy(w->hello+34,w->pk,PQC_KEM_PK);
     if(send_frame(fd,1,sid,w->hello,sizeof(w->hello))) goto done;
+    if(interrupt_after_hello) { rc=0; goto done; }
     if(recv_frame(fd,2,sid,w->reply,sizeof(w->reply)) || w->reply[0]!=0 || w->reply[1]!=1) goto done;
     size_t d=sizeof(domain)-1;
     memcpy(w->transcript,domain,d); memcpy(w->transcript+d,w->hello,834);
@@ -101,4 +102,13 @@ done:
     if(addr) freeaddrinfo(addr);
     pqc_wipe(w,sizeof(*w)); free(w);
     return rc;
+}
+
+
+int pqc_sensor_exchange(const char *host,int port,const uint8_t *trusted_pk) {
+    return exchange(host,port,trusted_pk,0);
+}
+
+int pqc_interrupt_session(const char *host,int port,const uint8_t *trusted_pk) {
+    return exchange(host,port,trusted_pk,1);
 }

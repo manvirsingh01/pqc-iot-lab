@@ -1,0 +1,203 @@
+<!doctype html><meta charset="utf-8"><title>PROJECT_REPORT</title><style>@page{size:A4 landscape;margin:14mm}body{font:11pt/1.45 Arial,sans-serif;color:#192837;max-width:1100px;margin:auto}h1,h2,h3{color:#153e55;break-after:avoid}nav{break-after:page}table{border-collapse:collapse;width:100%;font-size:9pt}td,th{border:1px solid #b6c6ce;padding:5px;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}pre{white-space:pre-wrap;background:#edf2f4;padding:8px}code,a{overflow-wrap:anywhere}a{color:#185778}</style><h1>Post-quantum cryptography for IoT</h1><nav><h2>Contents</h2><ol><li><a href="#section-0">Project scope</a></li><li><a href="#section-1">Architecture</a></li><li><a href="#section-2">Secure telemetry exchange</a></li><li><a href="#section-3">Firmware verification</a></li><li><a href="#section-4">How the ESP32 simulation works</a></li><li><a href="#section-5">Browser console</a></li><li><a href="#section-6">Results and interpretation</a></li><li><a href="#section-7">Reproduction and remaining research work</a></li></ol></nav>
+<h2 id="section-0">Project scope</h2>
+<p>The PQC IoT laboratory evaluates whether constrained devices can establish encrypted sessions and verify firmware with post-quantum cryptography. The implementation uses ML-KEM-512 for shared-secret establishment, ML-DSA-44 for gateway authentication and firmware signatures, and AES-256-GCM for application records. The main embedded target is ESP32. The Python host tools provide a gateway, a reference device, an offline firmware signer, and a browser console.</p>
+<p>The project has three execution environments. Host runs exercise the protocol and cryptographic library on the computer. Espressif QEMU executes compiled ESP32 firmware and produces repeatable self-test evidence. Wokwi is configured as an interactive ESP32 simulator. Physical boards are the environment for validating radio behavior, entropy, power, and hardware resource limits.</p>
+<h2 id="section-1">Architecture</h2>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Responsibility</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Portable cryptography</td>
+<td>Compile the pinned ML-KEM and ML-DSA implementations behind a shared C API</td>
+<td><a href="../shared/">shared/</a>, <a href="../dependencies.lock">dependencies.lock</a></td>
+</tr>
+<tr>
+<td>Host runtime</td>
+<td>Load the native library through Python bindings and run the reference protocol, gateway, and device</td>
+<td><a href="../host/crypto.py">crypto.py</a>, <a href="../host/protocol.py">protocol.py</a>, <a href="../host/gateway.py">gateway.py</a>, <a href="../host/device.py">device.py</a></td>
+</tr>
+<tr>
+<td>ESP32 firmware</td>
+<td>Run FreeRTOS self-tests, collect measurements, verify firmware images, and optionally connect over Wi-Fi</td>
+<td><a href="../firmware/">firmware/</a></td>
+</tr>
+<tr>
+<td>Firmware signing</td>
+<td>Generate signing keys, sign manifests, and verify candidate binaries against target and version policy</td>
+<td><a href="../host/signer.py">signer.py</a>, <a href="../host/firmware_verify.py">firmware_verify.py</a>, <a href="../firmware/components/firmware_verify/">C verifier</a></td>
+</tr>
+<tr>
+<td>Browser console</td>
+<td>Submit local experiments, display subprocess output, and inspect or export saved measurements</td>
+<td><a href="../web/">web/</a>, <a href="../host/web_server.py">web_server.py</a>, <a href="../host/web_actions.py">web_actions.py</a></td>
+</tr>
+<tr>
+<td>Measurement pipeline</td>
+<td>Run host workloads, capture emulator or physical serial output, summarize runs, and evaluate hardware evidence</td>
+<td><a href="../scripts/">scripts/</a>, <a href="../experiments/">experiments/</a></td>
+</tr>
+<tr>
+<td>Additional platforms</td>
+<td>Integrate a common low-RAM self-test harness with Zephyr and Raspberry Pi Pico</td>
+<td><a href="../docs/PORTS.md">Port guide</a></td>
+</tr>
+</tbody>
+</table>
+<p>The browser talks to a loopback HTTP server. The server launches Python jobs, which call native C for post-quantum primitives. Separately, ESP-IDF compiles the shared C code and ESP32-specific components into firmware. When networking is enabled, the firmware talks directly to the Python gateway over TCP. The gateway can forward decoded telemetry to a local MQTT broker. Emulator serial logs and host benchmark records both feed the results pipeline.</p>
+<h2 id="section-2">Secure telemetry exchange</h2>
+<ol>
+<li>The device generates an ephemeral ML-KEM keypair. Its hello carries the suite identifier, a random nonce, and the ephemeral public key.</li>
+<li>The gateway encapsulates a shared secret to that key. Its reply contains a second nonce, the KEM ciphertext, and an ML-DSA signature over the handshake transcript. The device checks the signature against the provisioned gateway public key.</li>
+<li>The device decapsulates the shared secret. Both peers use HKDF-SHA256 with the transcript hash to derive directional encryption and confirmation keys. Each peer verifies a role-bound confirmation MAC before exchanging protected records.</li>
+<li>The device sends a sensor record encrypted and authenticated with AES-256-GCM. The gateway sends an encrypted acknowledgment. Direction-specific keys and increasing sequence numbers bind records to one session and reject replays. An authentication failure leaves the receive counter unchanged.</li>
+</ol>
+<p>The application handshake totals 4,208 bytes across four frames, before network transport overhead. Each protected record adds 46 bytes for its frame header, sequence number, and authentication tag. The framing caps payloads at 4,096 bytes. The ESP32 demo sends one synthetic reading per fresh session. The Python peer supports sequential records.</p>
+<p>The pinned signature authenticates the gateway. A device label carried into telemetry is application metadata and cannot establish device identity. Production deployment would require a reviewed protocol and a provisioned device identity model. The C firmware wipes its ephemeral workspace on exit. Python immutable byte objects provide no reliable zeroization guarantee. <a href="../docs/README.md#protocol-contract-and-limits">Protocol contract</a></p>
+<h3>Gateway and MQTT</h3>
+<p>The gateway bounds concurrent connections and rejects excess arrivals. With the optional Paho bridge, accepted telemetry goes into a bounded volatile queue for publication with MQTT QoS 1. The encrypted gateway acknowledgment indicates queue acceptance. Broker delivery has a separate PUBACK recorded by the bridge. Reconnect behavior and delivery against a live broker remain pending validation. A transport-neutral ordered fragment parser is available for future integrations such as BLE or serial. <a href="../docs/DEVICE_GUIDE_PROGRESS.md">Device guide progress</a></p>
+<h2 id="section-3">Firmware verification</h2>
+<p>The offline signer hashes the candidate image with SHA-256 and signs a binary manifest with ML-DSA-44. The manifest contains a format identifier, target, version, byte length, image digest, and a signer key identifier derived from the public key. The verifier checks the signature against the trusted public key, enforces the target and version policy, streams the image to recompute its digest, and checks its length and hash. A valid signature over the manifest cannot make a modified image pass the digest check.</p>
+<p>The ESP32 self-test uses committed public fixtures and tests valid and modified images. The native interoperability harness also checks rollback rejection. In the browser, the host demonstration signs a candidate locally and reports the result of checking it. The current flow ends at a verification decision. OTA transfer and activation, a hardware-protected monotonic version, and power-loss recovery remain open work.</p>
+<h2 id="section-4">How the ESP32 simulation works</h2>
+<h3>Build and boot</h3>
+<p>ESP-IDF builds a bootloader, partition table, application binary, and ELF. The default profile runs the standalone self-test. The separate network profile enables Wi-Fi and a TCP exchange using the provisioned gateway key. The study profile enables repeated ML-DSA key generation and signing, a low-RAM implementation, and separate counter and heap diagnostics.</p>
+<p>From the project root, using an activated ESP-IDF environment:</p>
+<pre><code class="language-sh">idf.py -C firmware build
+python scripts/run_qemu.py --qemu build/qemu/qemu/bin/qemu-system-xtensa
+</code></pre>
+<p>Use the installed emulator path for the local SDK. The runner reads ESP-IDF flash offsets, merges the artifacts into a 2 MB flash image with esptool, and starts QEMU in headless ESP32 mode. The emulated chip boots the generated image. The runner captures the serial output and parses newline-delimited JSON events. It checks for at least one timed operation, two firmware validation decisions, and passing statuses. It stops after the image decisions, timeout, or emulator exit and reports failed or incomplete runs. Each run retains the merged image, serial log, JSONL records, firmware SHA-256, simulator version, and dependency metadata.</p>
+<h3>Work performed in the emulator</h3>
+<p>At boot, the application reports build and run metadata. A crypto task pinned to core 0 performs warm-up iterations and records measured repetitions. The baseline measures KEM key generation, encapsulation, and decapsulation, followed by valid and modified signature checks. Study mode adds signing-key generation and signature creation, with signature verification outside the signing interval. A rejected modified signature is a passing test. After the crypto loop the firmware checks the valid and modified firmware-image fixtures.</p>
+<p>A synthetic one-second sensor timer tracks late periods with 100 ms tolerance. A bounded queue keeps normal serial reporting outside primitive timing brackets. Study-mode instrumentation emits separate records for counter ticks and heap observations. A lifetime minimum free-heap reading covers the run. A study-mode minimum during an operation can include allocations by other tasks. Stack high-water estimates report observed use, while the configured stack is reserved capacity. These distinctions matter when estimating memory requirements.</p>
+<h3>Wokwi and Wi-Fi</h3>
+<p>Open the <a href="../firmware/">firmware folder</a> in VS Code with the Wokwi extension, build the firmware, then select <strong>Wokwi: Start Simulator</strong>. The board description is in <a href="../firmware/diagram.json">diagram.json</a>. <a href="../firmware/wokwi.toml">wokwi.toml</a> points to the ESP-IDF flash manifest and ELF under <code>firmware/build/</code>. The simulated serial output exposes the firmware self-test events.</p>
+<p>To exercise Wi-Fi, build the network profile and point both Wokwi artifact paths at that build. Provision the gateway public key, start the Python gateway, and configure the firmware SSID, host, and port. The provided Wokwi settings use <code>Wokwi-GUEST</code> and <code>host.wokwi.internal</code>; reaching the Mac uses Wokwi’s private gateway. The ESP32 waits for Wi-Fi connectivity before initiating the gateway-authenticated TCP exchange. The network image has build evidence. A completed Wokwi Wi-Fi session and a physical radio session remain unverified. <a href="../docs/README.md#esp32-build-and-wokwi">Build and network procedure</a></p>
+<h2 id="section-5">Browser console</h2>
+<p>After installing the host dependencies and fetching the pinned crypto sources if needed, run <code>make web</code> and open <a href="http://127.0.0.1:8080/">the local console</a>. The front end polls server state for job results and saved measurements. The server validates inputs, allows one experiment at a time, and captures subprocess output and exit status with a three-minute execution limit.</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>What it runs and displays</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Full demonstration</td>
+<td>Authenticates a host session, transfers a sensor reading, verifies a signed image, and confirms that a modified image is rejected</td>
+</tr>
+<tr>
+<td>Secure session</td>
+<td>Sends custom text or sensor JSON between local peers, with a ciphertext modification option to verify integrity rejection</td>
+</tr>
+<tr>
+<td>Firmware</td>
+<td>Verifies a built-in sample or an uploaded binary up to 256 KiB, with an option to modify it after signing</td>
+</tr>
+<tr>
+<td>Benchmark</td>
+<td>Runs 10, 100, or 1,000 repetitions across one or three independent host processes. Each process uses ten warm-ups and measures ten PQC and P-256 operation types</td>
+</tr>
+<tr>
+<td>Run checks</td>
+<td>Runs the Python unit-test suite and displays its output and exit status</td>
+</tr>
+<tr>
+<td>Measurement results</td>
+<td>Lists saved runs, filters by execution environment, shows operation counts, median and p95 latency, and failures, and exports a run summary as CSV</td>
+</tr>
+<tr>
+<td>Experiment output</td>
+<td>Selects recent jobs, displays their captured output and status, and copies the output</td>
+</tr>
+</tbody>
+</table>
+<p>The ESP32 simulation status reflects saved emulator results. Starting a browser job executes host code. Starting QEMU, running Wokwi, and flashing a physical board use their own entry points.</p>
+<h2 id="section-6">Results and interpretation</h2>
+<table>
+<thead>
+<tr>
+<th>Evidence</th>
+<th>Observed result</th>
+<th>What it establishes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python tests rerun for this report</td>
+<td>20 passed</td>
+<td>Current checked-out host test suite passes</td>
+</tr>
+<tr>
+<td>Host demonstration</td>
+<td>23°C record exchanged, valid firmware accepted, tampered firmware rejected</td>
+<td>Reference session and firmware workflows completed locally</td>
+</tr>
+<tr>
+<td>Native C interoperability, recorded</td>
+<td>ESP32 C protocol worked against the Python gateway using host sockets. Image validity, tampering, and rollback checks passed</td>
+<td>C and Python agree on protocol and verifier behavior under the host harness</td>
+</tr>
+<tr>
+<td>Original ESP32 QEMU run, recorded</td>
+<td>500 measured operations, zero failures, both image checks passed, and zero recorded sensor deadline misses</td>
+<td>Compiled ESP32 baseline completed under emulation</td>
+</tr>
+<tr>
+<td>ESP32 study QEMU run, recorded</td>
+<td>70 measured operations, 70 diagnostic events, two passing image checks</td>
+<td>Compiled study build exercised signing and the diagnostic paths in emulation</td>
+</tr>
+<tr>
+<td>Original QEMU resources, recorded</td>
+<td>30,532 bytes maximum estimated crypto stack use within a 65,536-byte reservation, 226,320 bytes lifetime minimum free heap, 229,120-byte application binary</td>
+<td>Resource observations for the standalone baseline configuration</td>
+</tr>
+<tr>
+<td>Host pilot, recorded</td>
+<td>3,000 samples across three independent processes</td>
+<td>Host timing distributions for this pilot</td>
+</tr>
+<tr>
+<td>Zephyr/Pico common harness, recorded</td>
+<td>Host validation passed in endpoint and signing modes</td>
+<td>Shared harness logic executes with host timing and entropy</td>
+</tr>
+</tbody>
+</table>
+<p>Historical run IDs, build details, and logs are in <a href="../docs/STATUS.md">STATUS.md</a> and <a href="../docs/DEVICE_GUIDE_PROGRESS.md">DEVICE_GUIDE_PROGRESS.md</a>. Raw result directories and build outputs are local artifacts. The report references the recorded evidence for historical runs.</p>
+<p>Host timings include Python binding and allocation costs. The P-256 reference uses the host cryptography backend, so it supports host comparisons under that setup. ESP32 emulator timing depends on the emulated clock and workload. The baseline memory figures apply to the standalone build; Wi-Fi, concurrent tasks, and signing can change the resource profile. The linker’s static memory figures exclude dynamic task stacks and heap. Because the workload uses synthetic sensor events, its deadline result covers the test scheduler and workload.</p>
+<p>The analysis script groups and summarizes saved operation records while retaining failures and unavailable fields. The physical pipeline captures serial logs and integrates measured voltage and current over event-aligned intervals. The campaign evaluator applies declared budgets and checks evidence completeness, requires three boots by default, and ranks eligible configurations within comparable roles and suites. The saved campaign evaluation has no passing configurations. <a href="../reports/campaign-evaluation.json">Campaign evaluation</a></p>
+<h3>Physical ESP32 captures, December 2026</h3>
+<p>Both full-profile captures reported successful valid-image and tamper checks, followed
+by a failed gateway session. They share ELF prefix <code>d8698745</code>. Each has ten measured
+ML-DSA signing attempts. Boot <code>3e6739d7</code> had a median of 132,820.5 µs and a p95
+and maximum of 247,267 µs. Boot <code>6dab079f</code> had a median of 86,548 µs and a p95
+and maximum of 350,604 µs. Nearest-rank p95 equals the maximum at this sample size.
+The current physical full profile requests at least 100 signing attempts per boot.</p>
+<p>The 140 raw CCOUNT readings agree with elapsed microseconds multiplied by 160 MHz
+to within 0.07%. Future fixed-frequency ESP32 builds publish core cycles only for
+windows within the 32-bit counter range and within 1% of the timer reference.
+Core cycles include interrupt and scheduling time. Historical raw records retain
+their original null cycle fields. The local classical configuration enables MPI
+and SHA acceleration. The signature test receives a precomputed digest. Runtime
+use of acceleration by each operation requires separate confirmation.</p>
+<p>Physical energy and a successful wireless session are still outstanding.
+Application owners must supply the latency, RAM, flash and energy limits before
+campaign admission. The independent host vector target, <code>make test-acvp</code>, exercises
+eight pinned NIST sample cases across ML-KEM-512 and pure ML-DSA-44.</p>
+<h2 id="section-7">Reproduction and remaining research work</h2>
+<pre><code class="language-sh">source .venv/bin/activate
+make demo
+make test
+make benchmark
+python scripts/analyse_results.py results/raw/RUN_ID --output results/processed/summary.csv
+</code></pre>
+<p>The <a href="../docs/README.md">README</a> covers initial dependency setup, console startup, ESP-IDF, separate gateway/device execution, and physical serial collection. The <a href="../docs/project_pqc_iot_device_implementation_guide.md">device guide</a> describes platform and measurement procedures.</p>
+<p>The current evidence supports host interoperability and ESP32 self-test execution under emulation. Establishing a minimum viable board configuration calls for target SDK builds of the additional ports, physical boot and reliability runs, matched on-device classical measurements, and recorded RAM, flash, and energy budgets. Radio testing should measure the complete handshake and protected records over the selected link. Power traces need instrument calibration and markers around operation boundaries. Battery life requires a measured workload and representative duty cycle. Protocol review and protected OTA activation remain future milestones.</p>

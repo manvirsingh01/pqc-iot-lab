@@ -20,3 +20,7 @@ benchmark: all
 .PHONY: web
 web: all
 	python3 -m host.web_server --port 8080
+
+.PHONY: test-acvp
+test-acvp: all
+	python3 scripts/check_acvp.py

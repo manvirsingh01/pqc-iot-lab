@@ -103,6 +103,28 @@ Host timings include Python binding and allocation costs. The P-256 reference us
 
 The analysis script groups and summarizes saved operation records while retaining failures and unavailable fields. The physical pipeline captures serial logs and integrates measured voltage and current over event-aligned intervals. The campaign evaluator applies declared budgets and checks evidence completeness, requires three boots by default, and ranks eligible configurations within comparable roles and suites. The saved campaign evaluation has no passing configurations. [Campaign evaluation](../reports/campaign-evaluation.json)
 
+### Physical ESP32 captures, December 2026
+
+Both full-profile captures reported successful valid-image and tamper checks, followed
+by a failed gateway session. They share ELF prefix `d8698745`. Each has ten measured
+ML-DSA signing attempts. Boot `3e6739d7` had a median of 132,820.5 µs and a p95
+and maximum of 247,267 µs. Boot `6dab079f` had a median of 86,548 µs and a p95
+and maximum of 350,604 µs. Nearest-rank p95 equals the maximum at this sample size.
+The current physical full profile requests at least 100 signing attempts per boot.
+
+The 140 raw CCOUNT readings agree with elapsed microseconds multiplied by 160 MHz
+to within 0.07%. Future fixed-frequency ESP32 builds publish core cycles only for
+windows within the 32-bit counter range and within 1% of the timer reference.
+Core cycles include interrupt and scheduling time. Historical raw records retain
+their original null cycle fields. The local classical configuration enables MPI
+and SHA acceleration. The signature test receives a precomputed digest. Runtime
+use of acceleration by each operation requires separate confirmation.
+
+Physical energy and a successful wireless session are still outstanding.
+Application owners must supply the latency, RAM, flash and energy limits before
+campaign admission. The independent host vector target, `make test-acvp`, exercises
+eight pinned NIST sample cases across ML-KEM-512 and pure ML-DSA-44.
+
 ## Reproduction and remaining research work
 
 ```sh
@@ -115,4 +137,4 @@ python scripts/analyse_results.py results/raw/RUN_ID --output results/processed/
 
 The [README](README.md) covers initial dependency setup, console startup, ESP-IDF, separate gateway/device execution, and physical serial collection. The [device guide](project_pqc_iot_device_implementation_guide.md) describes platform and measurement procedures.
 
-The current evidence supports host interoperability and ESP32 self-test execution under emulation. Establishing a minimum viable board configuration calls for target SDK builds of the additional ports, physical boot and reliability runs, matched on-device classical measurements, and recorded RAM, flash, and energy budgets. Radio testing should measure the complete handshake and protected records over the selected link. Power traces need instrument calibration and markers around operation boundaries. Battery life requires a measured workload and representative duty cycle. Independent standardized vectors and protocol review remain separate validation steps.
+The current evidence supports host interoperability and ESP32 self-test execution under emulation. Establishing a minimum viable board configuration calls for target SDK builds of the additional ports, physical boot and reliability runs, matched on-device classical measurements, and recorded RAM, flash, and energy budgets. Radio testing should measure the complete handshake and protected records over the selected link. Power traces need instrument calibration and markers around operation boundaries. Battery life requires a measured workload and representative duty cycle. Protocol review and protected OTA activation remain future milestones.

@@ -45,7 +45,7 @@ def evaluate(row, limits):
             return 'INVALID_EVIDENCE'
     if row['attempts'] < limits.get('minimum_attempts', 100):
         return 'NOT_RUN'
-    if row['physical_boots'] < limits.get('minimum_boots', 3):
+    if row['physical_boots'] < max(3, limits.get('minimum_boots', 3)):
         return 'NOT_RUN'
     for key, failure in zip(DIMENSIONS, ('FAIL_DEADLINE', 'FAIL_RAM', 'FAIL_FLASH', 'FAIL_ENERGY')):
         if row[key] > limits[key]:

@@ -70,11 +70,11 @@ Keep `.secrets/gateway/secret.key` on the Mac. The firmware embeds only the gate
 ## Build and flash the standalone hardware profile
 
 ```sh
-idf.py -C firmware -B "$PWD/build/esp32-hardware" \
-  -D SDKCONFIG="$PWD/build/esp32-hardware/sdkconfig" \
+idf.py -C firmware -B "$PWD/build/esp32-offline" \
+  -D SDKCONFIG="$PWD/build/esp32-offline/sdkconfig" \
   -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;$PWD/hardware-lab/esp32.defaults" build
 PORT=/dev/cu.REPLACE_WITH_BOARD_PORT
-idf.py -C firmware -B "$PWD/build/esp32-hardware" -p "$PORT" flash
+idf.py -C firmware -B "$PWD/build/esp32-offline" -p "$PORT" flash
 ```
 
 The local defaults mark measurements as hardware. Confirm that the selected board is yours and that overwriting its existing application is intended before flashing. If the loader cannot connect, hold BOOT, tap EN or RESET, then release BOOT and retry. Close any serial monitor using the same port. [Espressif flash guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/get-started/start-project.html)
@@ -93,8 +93,8 @@ The local defaults mark measurements as hardware. Confirm that the selected boar
 3. In the ESP-IDF terminal, open a separate network build configuration.
 
    ```sh
-   idf.py -C firmware -B "$PWD/build/esp32-hardware-network" \
-     -D SDKCONFIG="$PWD/build/esp32-hardware-network/sdkconfig" \
+   idf.py -C firmware -B "$PWD/build/esp32-network" \
+     -D SDKCONFIG="$PWD/build/esp32-network/sdkconfig" \
      -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.network;$PWD/hardware-lab/esp32.defaults" menuconfig
    ```
 
@@ -102,8 +102,8 @@ The local defaults mark measurements as hardware. Confirm that the selected boar
 5. Build and flash the network firmware.
 
    ```sh
-   idf.py -C firmware -B "$PWD/build/esp32-hardware-network" build
-   idf.py -C firmware -B "$PWD/build/esp32-hardware-network" -p "$PORT" flash
+   idf.py -C firmware -B "$PWD/build/esp32-network" build
+   idf.py -C firmware -B "$PWD/build/esp32-network" -p "$PORT" flash
    ```
 
 The board runs the benchmarks and image verification first, then joins Wi-Fi and sends a protected synthetic reading. Expect a decoded sensor line on the Mac and a serial `gateway_session` event with `status` equal to `PASS`. Reset the board to run another session. If the exchange fails, check the board serial log, the Mac gateway output, LAN reachability on TCP 8765, and whether the flashed public key matches the running gateway’s keypair.
@@ -113,15 +113,14 @@ The board runs the benchmarks and image verification first, then joins Wi-Fi and
 After flashing, start the collector, then tap EN/RESET so it captures the entire boot. Watch the gateway terminal if the network image is running.
 
 ```sh
-.venv/bin/python scripts/collect_serial.py "$PORT" results/raw/esp32-hardware
+.venv/bin/python scripts/collect_serial.py "$PORT" results/raw --profile network
 ```
 
 Wait for both image-validation decisions and, with networking enabled, the gateway-session event. Capture at least three independent boots. Stop with Ctrl-C after the final run and generate the CSV.
 
 ```sh
 mkdir -p results/processed
-.venv/bin/python scripts/analyse_results.py results/raw/esp32-hardware \
-  --output results/processed/esp32-hardware.csv
+.venv/bin/python scripts/merge_board_results.py
 ```
 
 Check that benchmark records say `hardware`, both image checks pass, and the modified image is rejected. Record the board model, power source, build hash from the serial log, Wi-Fi profile, sample counts, latency, sensor deadline misses, and stack and heap observations with the CSV. Energy measurement requires physical voltage and current traces. The firmware logs alone provide timing and memory observations.
@@ -154,7 +153,7 @@ hardware-lab/esp32 bench-classical "$PORT"
 
 The PQC check requires a fresh boot, passing hardware-tagged ML-KEM/ML-DSA measurements, and both firmware verification decisions. The classical image uses mbedTLS P-256 ECDSA key generation, signing, and verification. Each default benchmark uses ten warm-ups and 100 measured iterations. Compare successful signature verification across profiles. The classical suite covers signatures only, so it provides no classical key-exchange timing. To restore the PQC application after the comparison, repeat the install-pqc command.
 
-Each capture prints its own results directory under `results/raw/esp32-hardware/`. Its `events.csv` includes every structured event and every reported column, including boot metadata, iterations, timing, heap, status and error codes where available. Blank fields indicate values the firmware did not report. Serial logs and JSONL accompany the CSV. A failed or interrupted capture can contain partial data. Use a zero command exit status to identify completed runs. Run `hardware-lab/esp32 summary` for a combined operation summary in `results/processed/esp32-hardware.csv`.
+Each capture prints its own results directory under `results/raw/hw_esp32_*/`. Its `events.csv` includes every structured event and every reported column, including boot metadata, iterations, timing, heap, status and error codes where available. Blank fields indicate values the firmware did not report. Serial logs and JSONL accompany the CSV. A failed or interrupted capture can contain partial data. Use a zero command exit status to identify completed runs. Run `hardware-lab/esp32 summary` for a merged event table in `results/processed/by-board/esp32.csv`.
 
 ## Install and verify the full PQC hardware profile
 
@@ -191,3 +190,20 @@ requires all stages to succeed. The command preserves the installed firmware.
 The board stage prints the directory containing its serial log, JSONL and CSV.
 Close other serial monitors first. If access is denied, check the port group
 with `ls -l "$PORT"` and use the serial permission instructions above.
+
+### Physical campaign captures
+
+Configure the real 2.4 GHz AP and reachable gateway with `hardware-lab/esp32 configure full`.
+Start `hardware-lab/esp32 gateway LAN_IP` before reset. The station emits association,
+disconnect reason and IP events. A gateway failure after `got_ip` calls for checking
+LAN routing, AP isolation, the listener, and the provisioned public key. Three independent
+power cycles with the same ELF and a successful authenticated ACK on each are required
+for the wireless campaign. A changed build starts a new series.
+
+Use the power-marker setting only for wired instrument runs. Select an unused output GPIO
+suitable for the exact board. Each pulse brackets one primitive, including warmups, in
+firmware loop order. The signing-only tail uses the last generated key. Capture separate
+connected-idle and session traces with separately identified boundaries. Store the raw
+meter trace as `trace.csv`, record its rail, instrument, calibration, sample rate and
+drop count in the acquisition manifest, then integrate a cropped copy with
+`scripts/integrate_energy.py`. Reserve null for unmeasured energy.

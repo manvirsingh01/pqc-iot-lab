@@ -1,0 +1,1111 @@
+<!doctype html><meta charset="utf-8"><title>project_pqc_iot_device_implementation_guide</title><style>@page{size:A4 landscape;margin:14mm}body{font:11pt/1.45 Arial,sans-serif;color:#192837;max-width:1100px;margin:auto}h1,h2,h3{color:#153e55;break-after:avoid}nav{break-after:page}table{border-collapse:collapse;width:100%;font-size:9pt}td,th{border:1px solid #b6c6ce;padding:5px;text-align:left;overflow-wrap:anywhere}tr{break-inside:avoid}pre{white-space:pre-wrap;background:#edf2f4;padding:8px}code,a{overflow-wrap:anywhere}a{color:#185778}</style><h1>project_pqc_iot: small-device implementation and benchmarking guide</h1><nav><h2>Contents</h2><ol><li><a href="#section-0">Contents</a></li><li><a href="#section-1">1. Purpose, evidence and scope</a></li><li><a href="#section-2">2. Standardized algorithms and exact byte sizes</a></li><li><a href="#section-3">3. Hardware catalogue and feasibility categories</a></li><li><a href="#section-4">4. Common porting contract</a></li><li><a href="#section-5">5. Builds and device-specific integration</a></li><li><a href="#section-6">6. Minimal ML-KEM/ML-DSA validation workflow</a></li><li><a href="#section-7">7. Gateway, MQTT and transport topology</a></li><li><a href="#section-8">8. Firmware verification and safe activation</a></li><li><a href="#section-9">9. Measurement protocol</a></li><li><a href="#section-10">10. Simulation, emulation and host execution</a></li><li><a href="#section-11">11. Phased rollout with explicit acceptance gates</a></li><li><a href="#section-12">12. Suggested repository additions and handover checklist</a></li><li><a href="#section-13">13. Source use and maintenance</a></li><li><a href="#section-14">December 2026 evidence update</a></li></ol></nav>
+<p>Prepared 14 November 2026. Source verification date: 14 November 2026. Project directory: <code>/Users/manvirsingh/Developer/project</code>.</p>
+<h2 id="section-0">Contents</h2>
+<ol>
+<li><a href="#1-purpose-evidence-and-scope">Purpose and existing evidence</a></li>
+<li><a href="#2-standardized-algorithms-and-exact-byte-sizes">Algorithms and byte sizes</a></li>
+<li><a href="#3-hardware-catalogue-and-feasibility-categories">Hardware catalogue</a></li>
+<li><a href="#4-common-porting-contract">Common porting contract</a></li>
+<li><a href="#5-builds-and-device-specific-integration">Builds and device integration</a></li>
+<li><a href="#6-minimal-ml-kemml-dsa-validation-workflow">Minimal validation workflow</a></li>
+<li><a href="#7-gateway-mqtt-and-transport-topology">MQTT and gateway topology</a></li>
+<li><a href="#8-firmware-verification-and-safe-activation">Firmware verification</a></li>
+<li><a href="#9-measurement-protocol">Measurement protocol</a></li>
+<li><a href="#10-simulation-emulation-and-host-execution">Simulation options</a></li>
+<li><a href="#11-phased-rollout-with-explicit-acceptance-gates">Phased rollout</a></li>
+<li><a href="#12-suggested-repository-additions-and-handover-checklist">Repository additions and checklist</a></li>
+<li><a href="#13-source-use-and-maintenance">Source maintenance</a></li>
+</ol>
+<h2 id="section-1">1. Purpose, evidence and scope</h2>
+<p>Determine the smallest <strong>tested</strong> IoT configuration that can reliably perform standardized ML-KEM key establishment and ML-DSA authentication/firmware verification while meeting declared workload, memory, latency and energy limits. A smaller board outline is not necessarily a smaller computational configuration.</p>
+<p>This guide uses the supplied <code>Untitled document.pdf</code> (successfully extracted and read), <code>PQC_IoT_Implementation_and_Simulation_Plan.md</code>, current source code, <code>README.md</code>, <code>dependencies.lock</code>, and <code>docs/STATUS.md</code>. The referenced ChatGPT conversation contained the original request but no additional attachments or implementation answer. The PDF requires execution time, peak memory, energy, communication overhead, reliability, minimum tested resources, and matched classical comparisons. Those requirements drive the workflow below.</p>
+<p>The earlier plan's statement that no implementation exists is historical. Current project files take precedence for implementation status. No hardware was flashed and no physical performance measurement was made. Zephyr/Pico source integrations now exist, but have not been built with their target SDKs. The shared port harness has been compiled and executed on the host in endpoint and signing-enabled modes. Commands for existing functionality are separated from templates for future ports. Public specifications establish capacity and software support, not PQC performance.</p>
+<h3>Existing project versus proposed work</h3>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Existing evidence/code</th>
+<th>Still required</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Algorithms</td>
+<td>Portable C ML-KEM-512 and ML-DSA-44 through <code>shared/crypto_adapter.c</code></td>
+<td>Additional parameter sets and alternative backends</td>
+</tr>
+<tr>
+<td>Host</td>
+<td>Build, vectors, tests, gateway/device demo, benchmark scripts</td>
+<td>Independent standardized vectors; matched MCU classical implementation</td>
+</tr>
+<tr>
+<td>ESP32</td>
+<td>ESP-IDF self-test and Wi-Fi builds; firmware verification; saved QEMU run</td>
+<td>Physical execution, radio and energy evidence</td>
+</tr>
+<tr>
+<td>MCU operations</td>
+<td>KEM keygen/encapsulation/decapsulation; valid/invalid ML-DSA verification</td>
+<td>Physical signing measurements; original ESP32 signing instrumentation</td>
+</tr>
+<tr>
+<td>Transport</td>
+<td>Authenticated TCP/AES-GCM; optional loopback MQTT bridge; bounded multi-client workers</td>
+<td>Live broker validation; BLE/serial/Thread drivers</td>
+</tr>
+<tr>
+<td>Firmware</td>
+<td>Signed manifest and streaming image verification</td>
+<td>Protected rollback state, bootloader enforcement, OTA staging/activation</td>
+</tr>
+<tr>
+<td>Measurements</td>
+<td>Elapsed microseconds, lifetime minimum free heap, task stack estimate</td>
+<td>Hardware cycles, operation-local memory peaks, physical energy</td>
+</tr>
+</tbody>
+</table>
+<p><code>docs/STATUS.md</code> reports 500 QEMU operations without failures, a 65,536-byte crypto task stack, 30,532-byte maximum observed stack-use estimate, and 226,320-byte lifetime minimum free heap for the standalone image. It reports a 229,120-byte application binary, 16,888-byte static DRAM and 50,083-byte IRAM. <strong>These are prior build/simulation observations, not physical measurements or universal requirements.</strong> Wi-Fi, signing, different compilers and other architectures can change them. See <code>reports/build-artifacts.json</code> and the original raw runs for provenance.</p>
+<h3>Current local validation and unresolved gates</h3>
+<p>The supplied progress notes have been reconciled against files, rather than appended as contradictory status fragments. Current evidence:</p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Evidence available now</th>
+<th>Remaining gate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Python project/guide tests</td>
+<td>20 tests pass; <code>reports/device-guide-tests.log</code></td>
+<td>Live broker, worker saturation and physical networking tests</td>
+</tr>
+<tr>
+<td>Common low-RAM port harness</td>
+<td>Host compiler/execution passes endpoint (5 operations) and signing-enabled (7 operations), with final completion checks; <code>reports/port-host-validation.jsonl</code></td>
+<td>Zephyr/Pico SDK compilation and on-device validation</td>
+</tr>
+<tr>
+<td>Environment labels</td>
+<td>CMake default <code>unclassified</code>; explicit hardware/simulation/host selection</td>
+<td>Verify actual environment against run provenance</td>
+</tr>
+<tr>
+<td>Campaign evaluator</td>
+<td>Missing counters/budgets cannot pass; negative/nonfinite measurements rejected; minimum boots enforced; different roles/profiles/suites not compared in Pareto ranking</td>
+<td>Populate real measured evidence and application budgets</td>
+</tr>
+<tr>
+<td>Campaign template</td>
+<td>Runs through evaluator without schema error; no configuration passes; <code>reports/campaign-evaluation.json</code></td>
+<td>Exact hardware inventory and complete measurements</td>
+</tr>
+<tr>
+<td>Fragment reassembly</td>
+<td>Ordered bounded parser exists; basic reassembly/conflict test passes</td>
+<td>Driver integration, broader expiry/fault tests and radio evidence</td>
+</tr>
+<tr>
+<td>MQTT/concurrency</td>
+<td>Source implementations exist; schema tests pass</td>
+<td>Live broker/reconnect/shutdown and concurrency stress validation</td>
+</tr>
+<tr>
+<td>Independent ACVP / protected OTA</td>
+<td>Not implemented</td>
+<td>Pinned independent vectors; selected board boot chain and protected state; power-loss tests</td>
+</tr>
+</tbody>
+</table>
+<p>Reproduce the local checks:</p>
+<pre><code class="language-sh">.venv/bin/python -m unittest discover -s tests -v
+python3 scripts/check_port_selftest.py
+python3 scripts/evaluate_campaign.py experiments/hardware/campaign.json
+</code></pre>
+<p><code>check_port_selftest.py</code> compiles the actual common C harness against the pinned libraries and OS RNG. Its timer is the host process CPU clock, not MCU wall time. It validates control flow and both compile modes, not target SDK compatibility, stack safety or device performance. Final <code>port_selftest_complete</code> must pass; primitive return-code records alone cannot establish successful key agreement or generated-signature verification.</p>
+<p>The evaluator expects <code>limits</code> and <code>configurations</code>, now included in the campaign template. Each measured configuration requires explicit correctness, attempts, failures, resets, physical_boots and finite nonnegative latency/RAM/flash/energy values. It defaults to at least 100 attempts and 3 boots. Limits remain null until requirements are set. Its PASS means those numeric gates passed; it does not independently authenticate evidence or prove trusted boot. Missing role/profile/suite metadata must be completed before scientific comparison.</p>
+<p>Zephyr (<code>west</code>), Pico SDK configuration and Mosquitto are unavailable in the current environment. Target SDK builds, physical energy/radio data, on-device signing measurements, cycle/heap instrumentation, additional parameter sets, Teensy/isolated C3 ports, and hardware-rooted OTA therefore remain open. They are explicit acceptance gates, not resolved by changing a Markdown checkbox. The original ESP32 artifacts and historical evidence remain unchanged.</p>
+<h3>Recommended first campaign</h3>
+<p>Start with an original ESP32 to reproduce the existing work, XIAO ESP32C3 for a compact RISC-V Wi-Fi device, nRF52840 DK for Cortex-M4/BLE, Pico 2 W for Cortex-M33/Wi-Fi, and NUCLEO-L432KC for a constrained 64 KiB boundary. Add NUCLEO-F411RE as an M4 comparison target and Teensy 4.1 as a high-resource reference. These are engineering recommendations, not measured feasibility results. Do not purchase every board in the catalogue: choose one representative per architecture/resource tier, then add nearby failing configurations.</p>
+<h2 id="section-2">2. Standardized algorithms and exact byte sizes</h2>
+<p>Use FIPS 203 ML-KEM and FIPS 204 ML-DSA. Historical Kyber/Dilithium implementations and their vectors are not automatically interchangeable with the final standards. Check NIST publication notices/errata when freezing a campaign. Passing vectors does not confer FIPS module validation. <a href="https://csrc.nist.gov/pubs/fips/203/final">FIPS 203</a>, <a href="https://csrc.nist.gov/pubs/fips/204/final">FIPS 204</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Algorithm</th>
+<th style="text-align:right">Public key bytes</th>
+<th style="text-align:right">Expanded secret key bytes</th>
+<th style="text-align:right">Ciphertext/signature bytes</th>
+<th style="text-align:right">Shared secret bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ML-KEM-512</td>
+<td style="text-align:right">800</td>
+<td style="text-align:right">1,632</td>
+<td style="text-align:right">768 ciphertext</td>
+<td style="text-align:right">32</td>
+</tr>
+<tr>
+<td>ML-KEM-768</td>
+<td style="text-align:right">1,184</td>
+<td style="text-align:right">2,400</td>
+<td style="text-align:right">1,088 ciphertext</td>
+<td style="text-align:right">32</td>
+</tr>
+<tr>
+<td>ML-KEM-1024</td>
+<td style="text-align:right">1,568</td>
+<td style="text-align:right">3,168</td>
+<td style="text-align:right">1,568 ciphertext</td>
+<td style="text-align:right">32</td>
+</tr>
+<tr>
+<td>ML-DSA-44</td>
+<td style="text-align:right">1,312</td>
+<td style="text-align:right">2,560</td>
+<td style="text-align:right">2,420 signature</td>
+<td style="text-align:right">—</td>
+</tr>
+<tr>
+<td>ML-DSA-65</td>
+<td style="text-align:right">1,952</td>
+<td style="text-align:right">4,032</td>
+<td style="text-align:right">3,309 signature</td>
+<td style="text-align:right">—</td>
+</tr>
+<tr>
+<td>ML-DSA-87</td>
+<td style="text-align:right">2,592</td>
+<td style="text-align:right">4,896</td>
+<td style="text-align:right">4,627 signature</td>
+<td style="text-align:right">—</td>
+</tr>
+</tbody>
+</table>
+<p>ML-DSA sizes are also tabulated in <a href="https://www.rfc-editor.org/info/rfc9881/">RFC 9881</a>. These are serialized object sizes, <strong>not working-RAM requirements</strong>. Compact private seeds, if supported by an API, require expansion and do not eliminate operation scratch memory. The current adapter fixes the first row of each family and uses pure ML-DSA with context <code>pqc-iot-v1</code>.</p>
+<p>Start with two roles: <strong>endpoint</strong> = KEM keygen/decapsulation plus signature verification; <strong>full benchmark</strong> = all KEM and ML-DSA operations including keygen/sign. The gateway encapsulates and signs; the offline publisher signs firmware. Test each role separately. Signing can be more demanding and has variable latency from rejection sampling. Never infer signing feasibility from verification success.</p>
+<p>Current pinned sources:</p>
+<ul>
+<li><code>mlkem-native</code>: <code>efad37719b1dd43af185070b9ec69a5c8005c7e0</code>.</li>
+<li><code>mldsa-native</code>: <code>e3682dd65f65ef3172c9ee576f2298ddceb25e6c</code>.</li>
+<li>ESP-IDF: <code>v5.5.1</code>, commit <code>fcae32885b0296b32044cb99ecbdc50d98dddb83</code>.</li>
+</ul>
+<p>Retain these for baseline reproduction. Live documentation may describe newer releases; do not silently upgrade the baseline. The upstream projects provide portable implementations; the local <code>mldsa-native/examples/basic_lowram/README.md</code> documents <code>MLD_CONFIG_REDUCE_RAM</code>. Evaluate that as a separate configuration, measuring its speed tradeoff. Test-only random generators must never seed deployed keys. <a href="https://github.com/pq-code-package/mlkem-native">mlkem-native</a>, <a href="https://github.com/pq-code-package/mldsa-native">mldsa-native</a>.</p>
+<p>For optimized Cortex-M4 comparisons, inspect the pinned algorithm directories and platform support in <a href="https://github.com/mupq/pqm4">pqm4</a>. Confirm that the selected implementation is final ML-KEM/ML-DSA and passes the same fixtures. pqm4 is benchmarking software, not a physical device or an OS. Do not copy its results into this project's hardware results.</p>
+<h2 id="section-3">3. Hardware catalogue and feasibility categories</h2>
+<p>All catalogue entries below are physical MCU/board families. Development kits may be physically large while containing a constrained MCU. Simulators are listed separately in section 10.</p>
+<p><strong>P</strong> = strong candidate for endpoint and full primitive experiments, pending port and measurement. <strong>C</strong> = constrained candidate; start serial-only and endpoint-only, reduce memory and then add networking. <strong>B</strong> = boundary research/negative control; the current application is not a plausible unchanged fit. None of these letters means hardware-tested PASS. Wireless stack availability and coexistence are separate from silicon radio capability.</p>
+<p>Memory values describe nominal silicon or explicitly identified target memory, not free heap. KB/MB retain manufacturers' capacity notation; KiB/MiB are binary units where the source uses them. Flash can be internal, module/package flash, or board-mounted external flash. EEPROM/ROM is not general-purpose application RAM. Specify module suffix and board revision before ordering or building.</p>
+<h3>3.1 Xtensa and Espressif RISC-V</h3>
+<table>
+<thead>
+<tr>
+<th>Physical board / MCU</th>
+<th>Main architecture</th>
+<th style="text-align:right">Internal SRAM</th>
+<th>Flash / external RAM</th>
+<th>Transport</th>
+<th>Rating and implementation route</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ESP32-DevKitC / ESP32-WROOM variant</td>
+<td>Xtensa LX6; selected modules dual-core</td>
+<td style="text-align:right">520 KB</td>
+<td>Module-dependent; inventory exact suffix; no assumed PSRAM</td>
+<td>Wi-Fi, BT/BLE; UART</td>
+<td>P; existing <code>esp32</code> ESP-IDF path</td>
+</tr>
+<tr>
+<td>ESP32-WROVER-based development board</td>
+<td>Xtensa LX6</td>
+<td style="text-align:right">520 KB</td>
+<td>Flash and PSRAM depend on WROVER module</td>
+<td>Wi-Fi, BT/BLE</td>
+<td>P; compare internal-only versus PSRAM explicitly</td>
+</tr>
+<tr>
+<td>ESP32-S2-Saola / ESP32-S2</td>
+<td>Xtensa LX7, single-core</td>
+<td style="text-align:right">320 KB</td>
+<td>Module-dependent flash/PSRAM</td>
+<td>Wi-Fi; USB/UART; no BLE</td>
+<td>P; ESP-IDF <code>esp32s2</code>, change USB/GPIO configuration</td>
+</tr>
+<tr>
+<td>ESP32-S3-DevKitC / ESP32-S3</td>
+<td>Xtensa LX7, dual-core</td>
+<td style="text-align:right">512 KB</td>
+<td>Module-dependent flash/PSRAM</td>
+<td>Wi-Fi, BLE, USB/UART</td>
+<td>P; ESP-IDF <code>esp32s3</code>; disable PSRAM for first comparison</td>
+</tr>
+<tr>
+<td>XIAO ESP32S3 / ESP32-S3R8</td>
+<td>Xtensa LX7, dual-core</td>
+<td style="text-align:right">512 KB</td>
+<td>8 MB flash + 8 MB PSRAM</td>
+<td>Wi-Fi, BLE, USB</td>
+<td>P; <code>esp32s3</code>; use XIAO pinout and memory configuration</td>
+</tr>
+<tr>
+<td>ESP32-C3-DevKitM / ESP32-C3</td>
+<td>RV32 single-core</td>
+<td style="text-align:right">400 KB</td>
+<td>Verify module flash variant</td>
+<td>Wi-Fi, BLE; USB serial/JTAG or UART</td>
+<td>P; ESP-IDF <code>esp32c3</code>; replace Xtensa-only instrumentation</td>
+</tr>
+<tr>
+<td>XIAO ESP32C3</td>
+<td>RV32 single-core</td>
+<td style="text-align:right">400 KB</td>
+<td>4 MB flash</td>
+<td>Wi-Fi, BLE, USB serial/JTAG</td>
+<td>P; <code>esp32c3</code>; compact first RISC-V target</td>
+</tr>
+<tr>
+<td>ESP32-C6-DevKitC / ESP32-C6</td>
+<td>RV32 HP core plus LP core</td>
+<td style="text-align:right">512 KB HP SRAM</td>
+<td>Verify module flash variant</td>
+<td>Wi-Fi 6, BLE, 802.15.4</td>
+<td>P; <code>esp32c6</code>; start Wi-Fi, then separate Thread build</td>
+</tr>
+<tr>
+<td>XIAO ESP32C6</td>
+<td>RV32 HP core plus LP core</td>
+<td style="text-align:right">512 KB</td>
+<td>4 MB flash</td>
+<td>Wi-Fi 6, BLE, 802.15.4</td>
+<td>P; <code>esp32c6</code>; do not count LP core as extra crypto RAM</td>
+</tr>
+<tr>
+<td>ESP32-H2-DevKitM / ESP32-H2</td>
+<td>RV32 single-core</td>
+<td style="text-align:right">320 KB</td>
+<td>2/4 MB package-flash variants</td>
+<td>BLE, 802.15.4; no Wi-Fi</td>
+<td>P; <code>esp32h2</code>; serial first, then BLE/Thread gateway</td>
+</tr>
+</tbody>
+</table>
+<p>Architecture/SRAM sources: <a href="https://docs.espressif.com/projects/esp-idf/en/v5.0/esp32s3/hw-reference/chip-series-comparison.html">Espressif series comparison</a>, <a href="https://www.espressif.com/en/products/socs/esp32-h2">ESP32-H2</a>. Small-board memory/connectivity sources: <a href="https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/">XIAO C3</a>, <a href="https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/">XIAO C6 comparison</a>. Board software listings: <a href="https://docs.zephyrproject.org/latest/boards/espressif/index.html">Zephyr Espressif catalogue</a>. The old version in the comparison URL is a hardware reference, not the recommended SDK version.</p>
+<p>Additional Espressif candidates: <strong>ESP8684/ESP32-C2</strong> (RV32, 272 KB SRAM; C boundary), <strong>ESP32-C5</strong> (RV32 HP/LP, 384 KB; dual-band Wi-Fi), and <strong>ESP32-P4</strong> (dual RV32 HP cores, 768 KB; no integrated radio) expand the resource/transport matrix. Exact development-board flash, SDK release support and companion-radio topology must be resolved before admission. P4 is an upper-resource reference, not an obvious minimum endpoint. Newer C61/S31/H4 families are discovery candidates, not claimed verified ports here. Consult the current <a href="https://docs.espressif.com/projects/esp-techpedia/en/latest/esp-friends/get-started/board-selection.html">Espressif board-selection table</a> and <a href="https://www.espressif.com/sites/all/themes/espressif/images/about-espressif/About%20Company_2026_EN.pdf">2026 product overview</a>. This avoids inventing interchangeable specifications for boards with similar names.</p>
+<h3>3.2 Arm Cortex-M0+ and selectable Arm/RISC-V Pico devices</h3>
+<table>
+<thead>
+<tr>
+<th>Physical board</th>
+<th>MCU / architecture</th>
+<th style="text-align:right">SRAM</th>
+<th style="text-align:right">On-board flash</th>
+<th>Transport</th>
+<th>Rating / route</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Raspberry Pi Pico / Pico H</td>
+<td>RP2040, dual M0+</td>
+<td style="text-align:right">264 KB</td>
+<td style="text-align:right">2 MB</td>
+<td>USB/UART/SPI; no radio</td>
+<td>P; Pico SDK C/C++; serial gateway</td>
+</tr>
+<tr>
+<td>Raspberry Pi Pico W / WH</td>
+<td>RP2040, dual M0+</td>
+<td style="text-align:right">264 KB</td>
+<td style="text-align:right">2 MB</td>
+<td>2.4 GHz Wi-Fi/Bluetooth via CYW43439</td>
+<td>P; Pico SDK + CYW43/lwIP; measure stack overhead</td>
+</tr>
+<tr>
+<td>Raspberry Pi Pico 2</td>
+<td>RP2350; select M33 or Hazard3 RV32 pair</td>
+<td style="text-align:right">520 KB</td>
+<td style="text-align:right">4 MB</td>
+<td>USB/UART/SPI; no radio</td>
+<td>P; two separate architecture builds, not four active cores</td>
+</tr>
+<tr>
+<td>Raspberry Pi Pico 2 W</td>
+<td>RP2350; select M33 or Hazard3 RV32 pair</td>
+<td style="text-align:right">520 KB</td>
+<td style="text-align:right">4 MB</td>
+<td>2.4 GHz Wi-Fi/Bluetooth</td>
+<td>P; Pico SDK, Arm first, then RISC-V</td>
+</tr>
+<tr>
+<td>Arduino Nano 33 IoT</td>
+<td>SAMD21 Cortex-M0+ host</td>
+<td style="text-align:right">32 KB</td>
+<td style="text-align:right">256 KB host flash</td>
+<td>NINA Wi-Fi/BLE coprocessor, USB</td>
+<td>B; endpoint-only research after major memory reduction</td>
+</tr>
+</tbody>
+</table>
+<p>Sources: <a href="https://www.raspberrypi.com/products/raspberry-pi-pico/">Pico product specifications</a>, <a href="https://www.raspberrypi.com/products/raspberry-pi-pico-2/">Pico 2 specifications</a>, <a href="https://store.arduino.cc/products/arduino-nano-33-iot">Nano 33 IoT</a>. Header-only variants do not add memory. The Nano's radio-module RAM is not SAMD21 heap. Moving PQC to the radio module changes which processor is being benchmarked.</p>
+<p>RP2040 needs a carefully reviewed entropy source for live key generation; do not equate SDK convenience random APIs with a proven cryptographic entropy service. Deterministic test vectors are fine for correctness-only runs. RP2350 adds security facilities, but the port must still prove that the selected SDK entropy path is correctly configured.</p>
+<h3>3.3 Nordic Cortex-M4/M33 wireless families</h3>
+<table>
+<thead>
+<tr>
+<th>Physical board</th>
+<th>Main crypto CPU</th>
+<th>Nominal application RAM / code storage</th>
+<th>Radio / transport</th>
+<th>Rating / build route</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nRF52 DK (nRF52832)</td>
+<td>M4F</td>
+<td>64 KiB / 512 KiB flash</td>
+<td>BLE; UART</td>
+<td>C; <code>nrf52dk/nrf52832</code>; radio-off first</td>
+</tr>
+<tr>
+<td>nRF52833 DK</td>
+<td>M4F</td>
+<td>128 KiB / 512 KiB flash</td>
+<td>BLE, 802.15.4; USB/UART</td>
+<td>C; <code>nrf52833dk/nrf52833</code></td>
+</tr>
+<tr>
+<td>nRF52840 DK</td>
+<td>M4F</td>
+<td>256 KiB / 1 MiB flash</td>
+<td>BLE, 802.15.4; USB/UART</td>
+<td>P; <code>nrf52840dk/nrf52840</code></td>
+</tr>
+<tr>
+<td>nRF52840 Dongle</td>
+<td>M4F</td>
+<td>Same SoC capacity; bootloader reduces usable flash</td>
+<td>BLE, 802.15.4; USB</td>
+<td>P; establish DK port first; preserve bootloader or use SWD</td>
+</tr>
+<tr>
+<td>Arduino Nano 33 BLE Rev2</td>
+<td>nRF52840 M4F</td>
+<td>256 KB / 1 MB flash</td>
+<td>BLE; USB</td>
+<td>P; pinned Arduino board package; identify runtime overhead</td>
+</tr>
+<tr>
+<td>XIAO nRF52840 / Sense</td>
+<td>nRF52840 M4F</td>
+<td>256 KB / 1 MB internal flash</td>
+<td>BLE; USB</td>
+<td>P; board-specific bootloader/pins; disable Sense peripherals initially</td>
+</tr>
+<tr>
+<td>nRF5340 DK</td>
+<td>M33 application core</td>
+<td>512 KB / 1 MB flash; separate network core 64 KB / 256 KB</td>
+<td>BLE, 802.15.4; USB/UART</td>
+<td>P; <code>nrf5340dk/nrf5340/cpuapp</code>; coordinated network image</td>
+</tr>
+<tr>
+<td>nRF54L15 DK</td>
+<td>M33 application core</td>
+<td>256 KB RAM / 1.5 MB NVM</td>
+<td>BLE, 802.15.4; UART/debug</td>
+<td>P; <code>nrf54l15dk/nrf54l15/cpuapp</code>; pin supported SDK</td>
+</tr>
+<tr>
+<td>nRF9160 DK</td>
+<td>M33 application processor</td>
+<td>Board target/secure split must be recorded; nominal 256 KB RAM, 1 MB flash</td>
+<td>LTE-M/NB-IoT; UART</td>
+<td>P; nRF Connect SDK modem integration; separate radio attach cost</td>
+</tr>
+</tbody>
+</table>
+<p>Primary software/hardware references: <a href="https://docs.zephyrproject.org/latest/boards/nordic/nrf52dk/doc/index.html">nRF52 DK</a>, <a href="https://docs.zephyrproject.org/latest/boards/nordic/nrf52833dk/doc/index.html">52833 DK</a>, <a href="https://docs.zephyrproject.org/latest/boards/nordic/nrf52840dk/doc/index.html">52840 DK</a>, <a href="https://docs.zephyrproject.org/latest/boards/nordic/nrf5340dk/doc/index.html">5340 DK</a>, <a href="https://docs.nordicsemi.com/r/bundle/ps_nrf5340/page/chapters/soc_overview/doc/soc_overview.html-memory">5340 memory</a>, <a href="https://www.nordicsemi.com/Products/nRF54L15">54L15 product</a>, <a href="https://docs.zephyrproject.org/latest/boards/nordic/nrf54l15dk/doc/index.html">54L15 DK</a>, <a href="https://docs.zephyrproject.org/latest/boards/nordic/nrf9160dk/doc/index.html">9160 DK</a>, <a href="https://store.arduino.cc/products/nano-33-ble-rev2">Nano BLE Rev2</a>, <a href="https://wiki.seeedstudio.com/SeeedStudio_XIAO_Series_Introduction/">XIAO family</a>.</p>
+<p>Do not sum nRF5340 cores' memory into one crypto arena. The current Zephyr application-core target documents 448 KiB RAM rather than the full nominal 512 KB; inspect shared-memory reservations. nRF54L15 stores code in NVM; do not casually label all NVM as conventional flash. DK alternate targets can emulate smaller family configurations; a DK configured for another SoC is not physical evidence from that smaller silicon.</p>
+<h3>3.4 STM32, NXP and other Arm devices</h3>
+<p>For the following STM32 boards, the board name links to the actual Zephyr board documentation, including supported peripherals and flashing. The build selector shown is the board base name; confirm any required qualifier in the pinned release with <code>west boards</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Physical board / MCU</th>
+<th>Architecture</th>
+<th>RAM / flash</th>
+<th>Transport</th>
+<th>Rating / device-specific integration</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_l432kc/doc/index.html">NUCLEO-L432KC</a></td>
+<td>M4F</td>
+<td>64 KiB / 256 KiB</td>
+<td>UART, external radio</td>
+<td>C; <code>nucleo_l432kc</code>; low-RAM endpoint; ST-LINK</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_f401re/doc/index.html">NUCLEO-F401RE</a></td>
+<td>M4F</td>
+<td>96 KB / 512 KB</td>
+<td>UART/USB capability; external radio</td>
+<td>C; <code>nucleo_f401re</code>; no assumed hardware RNG</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_f411re/doc/index.html">NUCLEO-F411RE</a></td>
+<td>M4F</td>
+<td>128 KB / 512 KB</td>
+<td>UART/USB capability; external radio</td>
+<td>C; <code>nucleo_f411re</code>; useful M4 baseline; entropy adapter required</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_f446re/doc/index.html">NUCLEO-F446RE</a></td>
+<td>M4F</td>
+<td>128 KB / 512 KB</td>
+<td>UART/USB/CAN capability; external radio</td>
+<td>C; <code>nucleo_f446re</code>; record clock tree; do not assume RNG</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_l476rg/doc/index.html">NUCLEO-L476RG</a></td>
+<td>M4F</td>
+<td>128 KB silicon / 1 MB; Zephyr default target lists 96 KiB RAM</td>
+<td>UART/USB capability; external radio</td>
+<td>C; <code>nucleo_l476rg</code>; explicitly map additional SRAM bank</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_u575zi_q/doc/index.html">NUCLEO-U575ZI-Q</a></td>
+<td>M33</td>
+<td>Zephyr target 768 KiB / 2 MiB</td>
+<td>USB/UART; external radio</td>
+<td>P; <code>nucleo_u575zi_q</code>; record secure/nonsecure memory split</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_h563zi/doc/index.html">NUCLEO-H563ZI</a></td>
+<td>M33</td>
+<td>640 KB / 2 MB</td>
+<td>Ethernet, USB/UART</td>
+<td>P; <code>nucleo_h563zi</code>; native Ethernet gateway client</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/st/nucleo_h743zi/doc/index.html">NUCLEO-H743ZI</a></td>
+<td>M7</td>
+<td>Zephyr target 512 KiB / 2 MiB; other RAM banks require explicit accounting</td>
+<td>Ethernet, USB/UART</td>
+<td>P; <code>nucleo_h743zi</code>; caches/DMA and linker placement matter</td>
+</tr>
+<tr>
+<td><a href="https://www.adafruit.com/product/3857">Adafruit Feather M4 Express</a> / SAMD51J19</td>
+<td>M4F</td>
+<td>192 KB / 512 KB internal flash</td>
+<td>USB/UART; add radio</td>
+<td>C/P; Adafruit SAMD package; keep external storage separate from code flash</td>
+</tr>
+<tr>
+<td><a href="https://www.pjrc.com/teensy/techspecs.html">Teensy 4.0</a> / i.MX RT1062</td>
+<td>M7</td>
+<td>1,024 KB / 2 MB board flash</td>
+<td>USB/UART/SPI; no integrated radio</td>
+<td>P; Teensyduino; ITCM/DTCM/OCRAM accounting</td>
+</tr>
+<tr>
+<td><a href="https://www.pjrc.com/store/teensy41.html">Teensy 4.1</a> / i.MX RT1062</td>
+<td>M7</td>
+<td>1,024 KB / 8 MB board flash; reserved flash reduces application space</td>
+<td>USB/UART; Ethernet requires connection hardware</td>
+<td>P; Teensyduino; do not enable optional PSRAM initially</td>
+</tr>
+<tr>
+<td><a href="https://docs.zephyrproject.org/latest/boards/nxp/frdm_mcxn947/doc/index.html">FRDM-MCXN947</a></td>
+<td>dual M33</td>
+<td>Nominal 512 KB SRAM / 2 MB internal flash; bank/ECC/core allocation reduces available arena</td>
+<td>Ethernet/USB/UART options</td>
+<td>P; <code>frdm_mcxn947/mcxn947/cpu0</code>; MCUXpresso or Zephyr; core 0 first</td>
+</tr>
+<tr>
+<td><a href="https://www.ti.com/product/CC1352P">CC1352P LaunchPad family</a></td>
+<td>M4F</td>
+<td>80 KB main SRAM + 8 KB cache / 352 KB flash</td>
+<td>Sub-GHz and 2.4 GHz protocols; UART</td>
+<td>C; TI SimpleLink SDK + supported RTOS; choose exact RF-band board</td>
+</tr>
+</tbody>
+</table>
+<p>The L476 silicon total is confirmed by <a href="https://www.st.com/en/microcontrollers-microprocessors/stm32l476rg.html">ST's device page</a>. MCXN947 silicon data are in <a href="https://www.nxp.jp/docs/en/data-sheet/MCXNP184M150F70.pdf">NXP's datasheet</a>. A Zephyr page may show an external-QSPI target or just one RAM bank: do not turn that into a false claim about internal memory. On CC1352P, the advertised 88 KB includes cache; count cache as working RAM only if the chosen configuration makes it available, and record the execution penalty.</p>
+<h3>3.5 Very small boundary devices and expansion rules</h3>
+<table>
+<thead>
+<tr>
+<th>Hardware</th>
+<th>Architecture / typical memory from manufacturer</th>
+<th>Useful role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Arduino Uno R3 / classic Nano, ATmega328P</td>
+<td>AVR 8-bit; 2 KB SRAM / 32 KB flash</td>
+<td>B; sensor/transport companion, not the unchanged full PQC application</td>
+</tr>
+<tr>
+<td>Arduino Mega 2560</td>
+<td>AVR 8-bit; 8 KB SRAM / 256 KB flash</td>
+<td>B; specialized low-memory research, not a first full application target</td>
+</tr>
+<tr>
+<td>XIAO SAMD21</td>
+<td>M0+; 32 KB SRAM / 256 KB flash</td>
+<td>B; verification-only or reduced-memory experiments after a larger Arm port</td>
+</tr>
+</tbody>
+</table>
+<p>Sources: <a href="https://github.com/arduino/docs-content/blob/main/content/learn/03.programming/06.memory-guide/memory-guide.md">Arduino memory guide</a>, <a href="https://wiki.seeedstudio.com/SeeedStudio_XIAO_Series_Introduction/">Seeed XIAO comparison</a>. These are not mathematical impossibility claims: specialized streamed implementations can differ radically from this codebase. The existing 64 KiB reserved task stack alone rules out an unchanged build on these devices.</p>
+<p>Other practical families worth adding after a representative campaign include STM32WB/WBA (BLE/802.15.4 variants), STM32WL (sub-GHz), Silicon Labs EFR32, Renesas RA, Microchip PIC32/SAM, and additional NXP MCX/LPC parts. Admit a specific board only after recording its exact SKU, manufacturer datasheet, linker-visible RAM, supported SDK release, entropy source, debugger, and transport driver. Do not assign family-wide RAM values or claim an unverified SDK target. The <a href="https://docs.zephyrproject.org/latest/boards/index.html">Zephyr board inventory</a> is a discovery index, not proof that every peripheral or this PQC application works.</p>
+<h2 id="section-4">4. Common porting contract</h2>
+<p>Keep the original ESP32 implementation as the baseline. <code>ports/zephyr/</code> and <code>ports/pico/</code> now contain initial source integrations sharing <code>ports/common/selftest.c</code> and the pinned crypto sources. They are not target-SDK or hardware validated. Both select the low-RAM ML-DSA configuration, so compare them separately from the original baseline.</p>
+<p>Reuse these files:</p>
+<ul>
+<li><code>shared/crypto_adapter.c</code> and <code>.h</code>: fixed-set API and context.</li>
+<li><code>third_party/mlkem-native/mlkem/mlkem_native.c</code> and corresponding headers.</li>
+<li><code>third_party/mldsa-native/mldsa/mldsa_native.c</code> and corresponding headers.</li>
+<li><code>firmware/components/firmware_verify/</code>: manifest policy and streaming verifier.</li>
+<li><code>firmware/components/protocol/</code>: wire-format reference; currently ESP/lwIP/mbedTLS-dependent.</li>
+<li>Host signer, protocol, fixtures and result-processing scripts.</li>
+</ul>
+<p>Provide per-platform implementations of secure <code>randombytes</code>, monotonic time, optional cycle count, bounded logging, operation markers, failure/reset capture, and transport read/write with deadlines. Treat RNG failure as fatal to the operation. Compile one RNG implementation only. A <code>rand()</code>, timestamp, unconditioned ADC sample or public deterministic seed is not an acceptable live-key source.</p>
+<p>Compile baseline portable C with the parameter definitions already in <code>firmware/components/crypto_adapter/CMakeLists.txt</code>: <code>MLK_CONFIG_PARAMETER_SET=512</code> and <code>MLD_CONFIG_PARAMETER_SET=44</code>. Use matching headers and namespaces. Preserve C linkage when called from C++. Do not enable an optimized backend based merely on the CPU name; prove instruction-set, alignment and compiler support and rerun correctness tests.</p>
+<p>Start one crypto operation at a time. Preallocate bounded buffers; reuse scratch only after its lifetime ends. Keep immutable verification fixtures/public keys in read-only flash when the architecture supports it. Measure whether the compiler/runtime copies them into RAM. Keep task, interrupt and library stacks distinct. On 64–128 KiB targets, the ESP32 task-stack configuration must be replaced with a measured budget before any network stack is added.</p>
+<p>The current wire/parser and verifier have ESP/mbedTLS dependencies. Port sockets, entropy calls, hash/HKDF/GCM bindings and error paths; do not assume that adding the shared C files alone produces a network-capable firmware.</p>
+<h2 id="section-5">5. Builds and device-specific integration</h2>
+<h3>5.1 Reproduce the current host and ESP32 baseline</h3>
+<p>From the project root, with the existing virtual environment activated (or create one using the README):</p>
+<pre><code class="language-sh">. .venv/bin/activate
+python scripts/fetch_dependencies.py --check
+make
+make test
+make demo
+make benchmark
+</code></pre>
+<p>Keep the run directory printed by the benchmark. <code>make test</code> includes the upstream vector script and project tests. Reproduction can require network/tool installation on a clean machine; the guide itself does not install dependencies or change pinned versions.</p>
+<p>For the existing ESP32 build:</p>
+<pre><code class="language-sh">export IDF_TOOLS_PATH=&quot;$PWD/.toolchains/espressif&quot;
+. .toolchains/esp-idf/export.sh
+idf.py -C firmware build
+idf.py -C firmware size
+idf.py -C firmware menuconfig
+# Disable PQC simulation labeling for actual hardware; set board/network options.
+idf.py -C firmware build
+idf.py -C firmware -p /dev/cu.YOUR_BOARD flash
+</code></pre>
+<p>A separate terminal from the project root:</p>
+<pre><code class="language-sh">. .venv/bin/activate
+python scripts/collect_serial.py /dev/cu.YOUR_BOARD results/raw/physical-esp32-001
+</code></pre>
+<p>Choose a unique output directory and actual serial port. Do not run a monitor and collector simultaneously. Record the firmware hash after the final configuration/build. <code>idf.py size</code> reports linked sections, not peak total RAM. These commands use the installed project toolchain; on another machine install pinned ESP-IDF using its official setup documentation.</p>
+<p>For an additional ESP family, make an isolated copy/worktree or separate port directory and preserve the original <code>sdkconfig</code>. A <strong>template after copying the firmware</strong> is:</p>
+<pre><code class="language-sh"># Run inside the new port copy, with the appropriate IDF environment active.
+idf.py set-target esp32c3
+idf.py menuconfig
+idf.py build
+idf.py size
+idf.py -p /dev/cu.YOUR_BOARD flash monitor
+</code></pre>
+<p>Substitute <code>esp32s2</code>, <code>esp32s3</code>, <code>esp32c6</code>, or <code>esp32h2</code> from the catalogue. Target availability must be checked against the chosen IDF release; newer chips may require a separately pinned SDK. <code>set-target</code> resets configuration: never use it casually on the baseline directory. Replace fixed <code>esp32</code> firmware target-policy strings and regenerate board-appropriate test manifests. For S3/XIAO variants explicitly set flash size, flash mode and PSRAM mode from the exact board specification. USB CDC, USB serial/JTAG and external UART bridges enumerate differently.</p>
+<p>For C3/C6/H2, replace any Xtensa cycle-counter code with the supported RISC-V/IDF path. H2 has no Wi-Fi: leave the current Wi-Fi component disabled and implement serial/BLE/Thread transport. For classic ESP32, the existing internal entropy-source setup must not overlap ADC use; the RF or internal entropy source must be active as required by the SDK. Check target-specific rules rather than copying classic ESP32 entropy behavior across chips. <a href="https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/random.html">Espressif RNG documentation</a>.</p>
+<h3>5.2 Zephyr: Nordic, STM32 and NXP</h3>
+<p>Install a pinned Zephyr release and compatible SDK according to the <a href="https://docs.zephyrproject.org/latest/develop/getting_started/index.html">official getting-started guide</a>. Save the manifest and toolchain version. Nordic wireless products may be better served by a pinned nRF Connect SDK release; do not mix its modules with an arbitrary upstream Zephyr checkout.</p>
+<p>First build a stock <code>hello_world</code> for the exact catalogue selector. For example, from a configured Zephyr workspace:</p>
+<pre><code class="language-sh">west boards
+west build -p always -b nrf52840dk/nrf52840 zephyr/samples/hello_world
+west flash
+</code></pre>
+<p>The existing <code>ports/zephyr/</code> includes CMake integration, CSPRNG adapter, console configuration and a 24 KiB main stack. This reservation is an initial setting, not a validated stack requirement. Board overlays and transport drivers remain to be added. Timing currently uses kernel uptime ticks converted to microseconds; small operations may quantize to zero. It is not CPU-cycle instrumentation.</p>
+<p>In a configured Zephyr workspace, build the existing port using its absolute path:</p>
+<pre><code class="language-sh">west build -p always -b nrf52840dk/nrf52840 /absolute/path/to/project/ports/zephyr -- -DPQC_ENVIRONMENT=hardware
+west flash
+# A separate build can enable full-role smoke tests:
+west build -p always -b nrf52840dk/nrf52840 /absolute/path/to/project/ports/zephyr -- -DPQC_ENVIRONMENT=hardware -DPQC_BENCH_SIGNING=ON
+</code></pre>
+<p>Use <code>PQC_ENVIRONMENT=simulation</code> for emulation. The default is <code>unclassified</code>, deliberately preventing an unconfigured run from becoming hardware evidence. Signing allocates additional static key/signature buffers and needs fresh stack validation. Its single smoke-test iteration is not a statistical benchmark campaign.</p>
+<p>Use the exact selectors in section 3. Nordic DKs generally provide an onboard debugger; use the board page's supported runner and its installed tools. STM32 Nucleo uses onboard ST-LINK and supported OpenOCD/STM32CubeProgrammer runners. NXP may use LinkServer, J-Link or pyOCD depending on board firmware and SDK; choose from the actual board page, not a guessed runner.</p>
+<p>Device-specific sequence:</p>
+<ul>
+<li><strong>52832/52833:</strong> reduce logs and buffers; run serial-only first, then BLE. Reserve controller/host RAM before admitting PQC. No Wi-Fi driver is implied.</li>
+<li><strong>52840 DK:</strong> baseline M4 target; hardware entropy/CSPRNG adapter, serial first; BLE GATT bridge or Thread border router next. Move to <strong>Dongle</strong>, <strong>Nano BLE Rev2</strong>, or <strong>XIAO</strong> only after adapting clocks, bootloader offsets, pins and flashing. DK power measurements do not predict a tiny board's regulator/LED cost.</li>
+<li><strong>5340:</strong> run PQC on <code>cpuapp</code>; build compatible network-core firmware using the SDK's multi-image/sysbuild flow. Preserve shared-memory reservations; do not benchmark the network core accidentally.</li>
+<li><strong>54L15:</strong> use the application-core target and supported security/entropy drivers; its RISC-V companion is not a drop-in replacement crypto CPU. Record secure-memory and NVM configuration.</li>
+<li><strong>9160:</strong> integrate modem library, matching modem firmware, SIM/APN and sockets through nRF Connect SDK. Separate local crypto energy from cellular attachment, retransmissions and coverage effects. Modem TLS offload is not evidence of on-CPU PQC.</li>
+<li><strong>L432/F401/F411/F446/L476:</strong> ST-LINK serial console first. Use a real entropy source where absent, or restrict to labeled deterministic functional tests. For L476 map extra RAM banks deliberately; never equate linker default with total silicon RAM.</li>
+<li><strong>U575/H563:</strong> preserve TrustZone attribution and secure/nonsecure build details. H563 Ethernet provides an IP path without Wi-Fi. <strong>H743:</strong> record cache policy, DTCM/AXI RAM placement and DMA buffers; compare portable code separately from M7-specific optimization.</li>
+<li><strong>MCXN947:</strong> run core 0 first with the actual SRAM allocation; enable core 1 only as a new experimental factor. Internal-flash and QSPI-XIP targets are different benchmark configurations.</li>
+</ul>
+<p>Zephyr's OS cycle APIs can expose timer ticks rather than CPU instruction cycles; see section 9. The OS's board support does not prove that the proposed application port has been compiled.</p>
+<h3>5.3 Pico SDK: RP2040 and RP2350</h3>
+<p>Use a pinned <a href="https://github.com/raspberrypi/pico-sdk">Pico SDK</a>, matching submodules, CMake/Ninja and the correct Arm or RISC-V compiler. The existing <code>ports/pico/</code> links the shared low-RAM self-test with <code>pico_stdlib</code> and USB/UART output. It requires an explicitly supplied reviewed <code>randombytes</code> implementation; there is no insecure fallback. Wireless builds still require new CYW43/lwIP integration. Implement the existing protocol with lwIP callbacks or a supported socket layer; the current ESP socket source does not compile unchanged.</p>
+<p>With the Pico SDK installed and a reviewed entropy provider available:</p>
+<pre><code class="language-sh">cmake -S ports/pico -B build/pico -DPICO_BOARD=pico -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
+cmake --build build/pico
+cmake -S ports/pico -B build/pico-w -DPICO_BOARD=pico_w -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
+cmake --build build/pico-w
+cmake -S ports/pico -B build/pico2 -DPICO_BOARD=pico2 -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
+cmake --build build/pico2
+cmake -S ports/pico -B build/pico2-w -DPICO_BOARD=pico2_w -DPQC_ENTROPY_SOURCE=/absolute/path/reviewed_rng.c -DPQC_ENVIRONMENT=hardware
+cmake --build build/pico2-w
+</code></pre>
+<p>Set <code>PICO_SDK_PATH</code> according to the SDK setup first. Add <code>-DPQC_BENCH_SIGNING=ON</code> for the optional signing smoke test and validate linker stack capacity before execution. Use <code>-DPQC_ENVIRONMENT=simulation</code> for a simulated board; the default is <code>unclassified</code>. Selecting a W board alone does not enable networking in this port. Load UF2 using BOOTSEL or a supported <code>picotool</code>/SWD workflow. For RP2350 RISC-V, use the SDK's <code>PICO_PLATFORM=rp2350-riscv</code> configuration with its supported compiler in a new build directory. The selector is documented in the <a href="https://github.com/raspberrypi/pico-examples/blob/master/README.md">official Pico examples</a>. Keep core 1 idle for the first comparison. Use the SDK microsecond timer on RP2040; it has no Cortex-M DWT cycle counter. On wireless boards choose polling/background/lwIP-RTOS mode explicitly, service networking during long operations, and report that mode.</p>
+<h3>5.4 Teensy, SAMD and TI routes</h3>
+<p><strong>Teensy 4.0/4.1:</strong> install and pin <a href="https://www.pjrc.com/teensy/teensyduino.html">Teensyduino</a>/board package and compiler; use the official <a href="https://www.pjrc.com/teensy/loader.html">Teensy Loader</a> workflow. Wrap the portable C library with C linkage, build a serial self-test, upload with Teensy Loader, then add a measured network library. Check link maps for ITCM/DTCM/OCRAM rather than treating the 1 MB as one heap. Keep board clock fixed and record caches. On 4.1 add the required Ethernet connection hardware; measure it as part of the network setup. Optional PSRAM is a separate experiment.</p>
+<p><strong>Feather M4 Express:</strong> pin Adafruit SAMD support, select the exact M4 board, build the C adapter and serial logger, upload through its bootloader or SWD. Ensure the RNG path is cryptographic and supported by the selected framework. Add external networking only after primitive tests. Its external storage flash is not automatically executable internal flash or an OTA slot.</p>
+<p><strong>Nano 33 IoT/XIAO SAMD21:</strong> use the exact Arduino SAMD/Seeed package and memory map. Remove the ESP32 task design entirely; attempt verification with reduced scratch and serial transport first. The Arduino <code>random()</code> API is unsuitable for secret generation. A radio/secure-element chip does not automatically implement ML-KEM or ML-DSA. Log genuine resource failures.</p>
+<p><strong>TI CC1352P:</strong> install the SimpleLink SDK for the exact LaunchPad RF variant, start its documented serial/RTOS example, add the portable C files with the SDK compiler, implement RNG and timing with supported drivers, and flash/debug with the board's XDS probe. Only then integrate the selected BLE/802.15.4/sub-GHz stack. Reserve stack RAM and radio timing; the cache cannot simultaneously be counted as both ordinary RAM and enabled cache without explaining the configuration.</p>
+<h2 id="section-6">6. Minimal ML-KEM/ML-DSA validation workflow</h2>
+<p>Perform these steps on every compiler/backend/parameter-set configuration before reporting speed:</p>
+<ol>
+<li>Save source revisions, compiler flags, board identity and ELF/map hashes. Run host vectors first. Bring up serial logging and a watchdog/reset report on the device.</li>
+<li>Run deterministic known-answer fixtures using <strong>test-only</strong> injected randomness. Include standardized independent coverage from a pinned <a href="https://github.com/usnistgov/ACVP-Server">NIST ACVP source</a>, preserving vector version and context/prehash mode. Adapt the vector format explicitly; it is not a drop-in replacement for the project's upstream fixture script.</li>
+<li>ML-KEM: keypair → encapsulate → decapsulate → compare 32-byte secrets. Check API return values. Test malformed public keys/lengths at the wrapper boundary. Flip a ciphertext byte: implicit rejection generally returns a pseudorandom shared secret rather than a useful “invalid ciphertext” error. Expect session key confirmation to fail, not necessarily <code>decapsulate</code> to return failure.</li>
+<li>ML-DSA: generate a keypair and sign on the host; verify on the MCU with the exact context. Reject changed message, signature, key, context and invalid lengths. On capable devices add <strong>separate</strong> ML-DSA keygen and signing operations, verify their outputs on the host, and measure signing distributions. The common Zephyr/Pico harness now includes these operations behind <code>PQC_BENCH_SIGNING=ON</code>, tested only on the host. Original ESP32 firmware still lacks signing instrumentation. Device repetition/distribution collection remains unfinished.</li>
+<li>Cross-check MCU KEM output with the host peer using controlled test vectors, then run a live-entropy authenticated exchange. Never include keys/shared secrets in ordinary result logs.</li>
+<li>Run valid/modified firmware fixtures, wrong target, older version, truncated image, excessive lengths and failed reads. Ensure all errors return without activation.</li>
+<li>Only after correctness passes, collect timing distributions. Keep a result checksum/validation outside timed sections to prevent dead-code removal.</li>
+</ol>
+<p>A new minimal test main can use the existing wrapper calls:</p>
+<pre><code class="language-c">/* Workflow sketch: buffers and platform setup are deliberately omitted. */
+rc = pqc_kem_keypair(pk, sk);
+if (rc == 0) rc = pqc_kem_enc(ct, ss_a, pk);
+if (rc == 0) rc = pqc_kem_dec(ss_b, ct, sk);
+/* Assert success and ss_a == ss_b outside the timing bracket. */
+/* Verify a public fixture using pqc_verify(sig, msg, msg_len, signer_pk). */
+/* Full-role builds additionally call pqc_dsa_keypair() and pqc_sign(). */
+/* Erase secret buffers when their lifetime ends. */
+</code></pre>
+<p>Do not allocate every possible algorithm's buffers simultaneously to establish minimum memory. Conversely, do not report only the scratch requirement while excluding live keys, transport buffers or interrupt stacks.</p>
+<h2 id="section-7">7. Gateway, MQTT and transport topology</h2>
+<h3>7.1 Recommended first topology</h3>
+<pre><code class="language-text">MCU sensor + ML-KEM + ML-DSA verification
+  | existing authenticated PQC application session
+  | Wi-Fi/Ethernet TCP, or a new framed serial/BLE/Thread adapter
+  v
+Project gateway: authenticate gateway handshake, derive session keys,
+receive/decrypt records, enforce sequence/length rules
+  | NEW bridge: validate record, queue, publish through Paho
+  v
+Local Mosquitto broker ----&gt; dashboard / database / benchmark collector
+
+Offline firmware publisher -- signed manifest + image --&gt; transport/cache
+                                                         |
+                                                         v
+                                            MCU verifies before activation
+</code></pre>
+<p>The existing gateway authenticates <strong>itself to the device</strong>, not the device to the gateway. An IP address or MQTT topic containing a device name is not device authentication. For experiments tag results by provisioned physical test setup. For deployments add a reviewed device-authentication mechanism and bind identity to the transcript before authorizing per-device topics.</p>
+<p>An optional loopback MQTT bridge is implemented in <code>host/mqtt_bridge.py</code>, integrated with <code>host/gateway.py</code>; live broker validation remains pending. The bridge avoids adding another client stack to the MCU and preserves the current TCP experiment. The gateway is a trusted decryption endpoint; the gateway-to-broker connection has its own security boundary. Running MQTT over ordinary TLS does not by itself provide PQC on that leg. <a href="https://docs.oasis-open.org/mqtt/mqtt/v5.0/os/mqtt-v5.0-os.html">MQTT 5 specification</a>.</p>
+<h3>7.2 Existing MQTT bridge: usage and remaining validation</h3>
+<p>The bridge validates a bounded telemetry object, uses a bounded volatile queue and publishes with QoS 1, retained false. <code>requirements-mqtt.txt</code> pins Paho 2.1.0. It uses the version-2 callback API and reconnect backoff. The gateway calls the bridge after authenticated record decryption and before its encrypted ACK. ACK means <strong>queue acceptance</strong>, not broker delivery. Queue-full closes the session without that ACK. PUBACK events include session, sequence and timestamp. <a href="https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html">Paho API</a>.</p>
+<pre><code class="language-sh">. .venv/bin/activate
+python -m pip install -r requirements-mqtt.txt
+mosquitto -c experiments/mosquitto-lab.conf -v
+# In a second terminal with the same environment:
+python -m host.gateway --key .secrets/gateway/secret.key --mqtt --experiment trial --device-label lab-board --max-clients 4
+# In a third terminal:
+mosquitto_sub -h 127.0.0.1 -t 'pqc-iot/#' -v
+</code></pre>
+<p><code>experiments/mosquitto-lab.conf</code> binds only loopback. Remote broker access is unsupported by the bridge until authentication, TLS and ACL settings are implemented. Provisioned device labels are not authenticated identities. The gateway serves at most the configured concurrent clients (1–32); excess connections are closed. <a href="https://mosquitto.org/man/mosquitto-conf-5.html">Mosquitto configuration</a>.</p>
+<p>Telemetry topics are <code>pqc-iot/&lt;experiment&gt;/&lt;device-label&gt;/telemetry</code>. Consumers must deduplicate by session ID and sequence; queue contents can be lost on shutdown/crash. The bridge waits a bounded time at shutdown and reports unconfirmed messages. Its local schema tests pass, but reconnect, delivery and shutdown behavior have not been proven against a live broker here.</p>
+<p>Required live validation: launch broker and subscriber; send a real project device record; correlate encrypted ACK with queue acceptance and PUBACK with delivery; stop/restart broker during queued messages; exceed queue capacity; verify duplicate handling and pending counts; saturate gateway workers and interrupt shutdown. Preserve subscriber and gateway logs. Mosquitto is not installed/on PATH in this environment; no delivery result is claimed.</p>
+<h3>7.3 Transport-specific work</h3>
+<table>
+<thead>
+<tr>
+<th>Transport</th>
+<th>Integration</th>
+<th>Measurement and constraint</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wi-Fi/Ethernet TCP</td>
+<td>Reuse frame parser; handle partial reads/writes and deadlines</td>
+<td>Capture retransmissions, TCP/IP overhead, association and idle costs separately</td>
+</tr>
+<tr>
+<td>UART/USB CDC</td>
+<td>Implement bounded framing (length plus integrity/resynchronization); host bridge carries bytes</td>
+<td>State baud rate, framing overhead, USB buffering; cryptography still runs on MCU</td>
+</tr>
+<tr>
+<td>BLE GATT</td>
+<td>Implement chunks with session/message ID, offset, total length and bounded reassembly; host central relays</td>
+<td>ATT MTU/connection interval/notifications affect time; BLE is not a native TCP socket</td>
+</tr>
+<tr>
+<td>Thread/802.15.4</td>
+<td>Supported OpenThread stack plus border router; confirm actual TCP support or specify a new UDP adapter</td>
+<td>6LoWPAN fragmentation, retries, router energy; Thread support does not guarantee project's socket API</td>
+</tr>
+<tr>
+<td>Raw LoRa/LoRaWAN</td>
+<td>Separate protocol design and gateway; keep infrequent key setup distinct from telemetry</td>
+<td>Kilobyte signatures incur many fragments; obey local airtime/duty constraints; evaluate practicality before implementing</td>
+</tr>
+<tr>
+<td>LTE-M/NB-IoT</td>
+<td>Modem sockets, APN/SIM and compatible firmware</td>
+<td>Separate attachment, coverage, idle timers and modem energy from CPU crypto</td>
+</tr>
+</tbody>
+</table>
+<p>For fragmented transports, reject excessive total length before allocation, expire partial messages, reject overlapping/conflicting fragments, and authenticate the reassembled transcript. A small fragment does not make a multi-kilobyte object disappear from memory; stream only where the algorithm/parser supports it safely.</p>
+<h3>7.4 Current bandwidth baseline and parameter-set growth</h3>
+<p>The current application frame is 22 bytes: version u8, type u8, session ID 16 bytes, payload length u32. Maximum payload is 4,096 bytes. Suite 0x0001 fixes ML-KEM-512/ML-DSA-44/HKDF-SHA256/AES-256-GCM.</p>
+<p>The four-message handshake is:</p>
+<table>
+<thead>
+<tr>
+<th>Frame</th>
+<th style="text-align:right">Payload bytes</th>
+<th style="text-align:right">With 22-byte header</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hello: suite 2 + nonce 32 + KEM public key 800</td>
+<td style="text-align:right">834</td>
+<td style="text-align:right">856</td>
+</tr>
+<tr>
+<td>Reply: suite 2 + nonce 32 + KEM ciphertext 768 + ML-DSA signature 2,420</td>
+<td style="text-align:right">3,222</td>
+<td style="text-align:right">3,244</td>
+</tr>
+<tr>
+<td>Device confirmation</td>
+<td style="text-align:right">32</td>
+<td style="text-align:right">54</td>
+</tr>
+<tr>
+<td>Gateway confirmation</td>
+<td style="text-align:right">32</td>
+<td style="text-align:right">54</td>
+</tr>
+<tr>
+<td>Total</td>
+<td style="text-align:right">4,120</td>
+<td style="text-align:right"><strong>4,208</strong></td>
+</tr>
+</tbody>
+</table>
+<p>A protected application record adds 46 bytes: frame header 22 + sequence 8 + GCM tag 16. This excludes TCP/IP, link headers, ACKs, retries, MQTT, TLS and radio association. Binary payloads avoid base64's <code>4*ceil(n/3)</code> expansion.</p>
+<p>An analogous ML-KEM-768/ML-DSA-65 reply would be 4,431 payload bytes, already over the current 4,096 limit. ML-KEM-1024/ML-DSA-87 would require 6,229. Parameter-set expansion therefore needs new suite negotiation, bounds/framing, buffers, fixtures and host/MCU interop tests, not just compiler definitions. The current wrapper constants and symbol names must also change.</p>
+<h2 id="section-8">8. Firmware verification and safe activation</h2>
+<p>Current signer usage from the project root:</p>
+<pre><code class="language-sh"># Only for a new publisher key directory; existing keys are not overwritten.
+python -m host.signer keygen .secrets/publisher
+python -m host.signer sign firmware/build/pqc_iot.bin .secrets/publisher --target esp32 --version 2
+</code></pre>
+<p>This produces <code>.manifest</code> and <code>.sig</code> siblings. Keep publisher and online-gateway keys separate. Provision the publisher public key in trusted firmware or protected storage, not from the same unauthenticated download as the image. Never commit real signing secrets. The existing laboratory gateway keys are disposable lab assets.</p>
+<p>The C <code>pqc_firmware_verify()</code> accepts manifest/signature lengths, trusted key, target, current version and a bounded read callback. The implementation streams SHA-256 in chunks of at most 1 KiB and verifies a signed manifest containing image metadata/digest. This is pure ML-DSA over the manifest, <strong>not</strong> automatically HashML-DSA over the firmware. Keep the serialization and context exactly compatible with <code>host/signer.py</code> and <code>host/firmware_verify.py</code>.</p>
+<p>A complete new OTA integration must:</p>
+<ol>
+<li>Download to an inactive slot or external staging storage; reject excessive image length before writing.</li>
+<li>Verify signature, exact target identity, version policy, length and streaming digest; reject truncated/extra/corrupted content.</li>
+<li>Protect the trust anchor and current-version/rollback state. A caller-supplied number in RAM is not rollback protection.</li>
+<li>Atomically mark a verified candidate bootable. Enforce verification in a trusted boot path or equivalent protected mechanism so application bypass cannot install arbitrary firmware.</li>
+<li>Test power interruption during download, metadata write and activation; recover to a valid image. Commit anti-rollback state at a carefully defined successful-boot point consistent with the recovery policy.</li>
+<li>Measure verify-only, download-plus-verify and full activation separately.</li>
+</ol>
+<p>Stock ROM secure boot or a bootloader supporting other signature algorithms does not automatically support ML-DSA. Do not claim that the project's manifest verifier changes the ROM root of trust. Provisioning irreversible fuses is outside this guide's baseline experiment.</p>
+<p>Flash budgeting: bootloader + partition metadata + current application + candidate slot/staging + persistent state + alignment/reserve. A 256 KB device might fit a standalone verifier yet lack space for two complete application slots. Signature/key storage and update metadata count too. Streaming the image reduces RAM demand but does not prove the signature implementation streams all its scratch state.</p>
+<h2 id="section-9">9. Measurement protocol</h2>
+<h3>9.1 Experimental matrix and reproducibility</h3>
+<p>Create one manifest per build/run containing: physical/simulation/host classification; board manufacturer, revision and MCU marking; internal/external memory; CPU clock policy; voltage; OS/SDK/toolchain and flags; library commits and backend; parameter sets and role; linker script/config hashes; ELF/bin hash; entropy mode; radio/protocol settings; cache/PSRAM/core policy; instrument model/calibration; workload; warmups/repetitions; reset/boot ID; pass/fail rules.</p>
+<p>Measure in three profiles: (A) isolated primitive with radio off; (B) normal sensor workload with network stack active; (C) complete session/update. Add a firmware baseline without PQC under the same SDK and enabled services. Keep failures and resets; a missing record is not a success. Existing <code>experiments/pilot.json</code> provides a host pilot, not a completed multi-board campaign.</p>
+<p>Suggested study design, to be approved as experiment parameters rather than claimed results: 10 warmups and at least 100 measured repetitions per operation across 3 physical boots; extend to 1,000 sessions for a reliability campaign. Report median, mean, p95, range, failures and sample counts; use boot-level summaries to avoid pretending all correlated samples are independent. With zero failures in 1,000 independent trials, the rough 95% upper failure-rate bound is 3/1000, not proof of perfect reliability.</p>
+<p>Freeze application limits before choosing a winner: latency budget per operation/session, sensor deadline, maximum reserved and peak RAM, application/OTA flash budget, energy per session, minimum success rate, workload, temperature/supply range, and safety margin. A proposed starting reserve is 20% of the usable RAM arena, but this is a study policy, not an algorithm requirement. Report a Pareto set where no single device minimizes all resources.</p>
+<h3>9.2 Time and cycle count</h3>
+<p>Time just the operation; exclude allocation/setup/formatting/logging unless those are part of the explicitly named measurement. Record RNG-included versus deterministic-core measurements separately. Keep output checks outside brackets and use compiler barriers/observable results. Measure empty-bracket overhead; retain raw samples and state any correction. Capture cold-cache and warm-cache runs separately where meaningful.</p>
+<table>
+<thead>
+<tr>
+<th>Architecture</th>
+<th>Timing/cycle method</th>
+<th>Important qualification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ESP32 Xtensa</td>
+<td><code>esp_timer_get_time()</code>; IDF <code>esp_cpu_get_cycle_count()</code> where supported</td>
+<td>Pin task to one core; fixed frequency; counter wrap and preemption</td>
+</tr>
+<tr>
+<td>Espressif RV32</td>
+<td>Supported IDF cycle API / hardware CSR implementation</td>
+<td>Check counter availability and permissions; do not paste Xtensa assembly</td>
+</tr>
+<tr>
+<td>Cortex-M3/M4/M7/M33</td>
+<td>DWT CYCCNT if implemented, accessible and enabled</td>
+<td>Check debug/security permissions and counter capability; not universal</td>
+</tr>
+<tr>
+<td>RP2040 M0+</td>
+<td>SDK hardware microsecond timer or configured timer/PIO instrumentation</td>
+<td>No DWT CYCCNT; label timer ticks, not CPU cycles</td>
+</tr>
+<tr>
+<td>RP2350 Hazard3</td>
+<td>Validated RISC-V cycle CSR path or SDK timer</td>
+<td>On RV32 use a stable high-low-high read for 64-bit counters</td>
+</tr>
+<tr>
+<td>Zephyr</td>
+<td><code>k_cycle_get_32/64</code>, timing APIs where supported</td>
+<td>These may count a timer clock, not CPU cycles; record actual clock source/frequency</td>
+</tr>
+<tr>
+<td>AVR</td>
+<td>Hardware timer; calibrated GPIO/logic-analyzer measurement</td>
+<td>Prescaler/timer ticks differ from CPU cycles; handle overflow</td>
+</tr>
+</tbody>
+</table>
+<p><a href="https://docs.espressif.com/projects/esp-idf/en/v5.5.1/esp32/api-guides/performance/speed.html">ESP-IDF performance guide</a>, <a href="https://docs.zephyrproject.org/latest/kernel/services/timing/clocks.html">Zephyr timing semantics</a>.</p>
+<p>For a 32-bit counter, subtraction modulo 2^32 works only if the interval spans less than one full wrap. At 160 MHz that is about 26.84 seconds; at 600 MHz about 7.16 seconds. Use an extended counter or segment longer operations. Wall time multiplied by nominal CPU frequency is an estimate, not measured cycles, especially with sleep, DVFS or interrupts. Do not disable interrupts for long crypto calls in the normal-workload profile; that hides scheduler/radio failures.</p>
+<p>Current MCU logs deliberately contain <code>cycles: null</code>. Implement and validate a counter before filling it. Simulator cycles and physical cycles must be separate fields/classes.</p>
+<h3>9.3 RAM, stack and heap</h3>
+<p>Maintain two views: <strong>reserved capacity</strong> (what must be provisioned) and <strong>observed peak usage</strong> (what happened in a run). Report per bank/core and both internal SRAM and external PSRAM.</p>
+<ul>
+<li>Extract <code>.data</code>, <code>.bss</code>, read-only placement, stacks, heaps and special memory from ELF/link map and vendor size tools. Initialized <code>.data</code> consumes both RAM at runtime and flash for initialization.</li>
+<li>Measure worker stack using supported high-water/canary methods; include interrupt/main/other task stacks. Paint only unused stack regions safely at startup. High-water scans can miss reserved-but-unwritten space, so combine with compiler stack-usage reports and overflow guards.</li>
+<li>ESP-IDF's stack high-water API reports bytes in its FreeRTOS port; upstream FreeRTOS commonly reports stack words. Confirm the port before conversion.</li>
+<li>Track allocator current bytes, peak live bytes, allocation failures and largest contiguous block. Include library-specific arenas and network pools, not just <code>malloc</code>.</li>
+<li>A before/after free-heap difference misses temporary allocations freed during the call. Lifetime minimum heap cannot attribute a transient peak to one operation. Reset/isolate measurements or instrument allocations.</li>
+<li>Never add an observed stack-use value to a heap allocation that already includes the entire stack reservation and call it total peak RAM. State the accounting model and avoid double counting.</li>
+<li>Record fragmentation and simultaneous lifetimes: KEM secret key, gateway verification key/signature, transcript, GCM context, RX/TX buffers and sensor queues.</li>
+</ul>
+<p>The existing stack estimate and minimum heap are useful diagnostics but not yet a per-operation peak-memory study. Add detailed instrumentation as a distinct build; its overhead may affect speed and flash.</p>
+<h3>9.4 Flash/storage</h3>
+<p>Save ELF section sizes and actual flashed segment/partition sizes. Run <code>idf.py size</code> for ESP-IDF, or the matching toolchain's <code>size</code>, <code>nm</code> and map analysis for other targets. ELF file length includes debug information and is not application flash consumption. Compare equal-feature baseline versus PQC build; report total and incremental flash. Hold optimization, LTO and logging constant. Report OTA staging separately from executable code and identify external storage.</p>
+<h3>9.5 Energy</h3>
+<p>Use a physical power instrument with adequate range, bandwidth and burst-current support, such as <a href="https://www.nordicsemi.com/Products/Development-hardware/Power-Profiler-Kit-2">Nordic PPK2</a>, or a calibrated shunt/DAQ. Check instrument limits against the board's radio peaks; do not assume every instrument can supply every board.</p>
+<p>Define the measurement boundary: MCU rail alone, module, complete development board, or complete system including external radio. Isolate debugger/USB back-power paths; document LEDs, regulators and sensors. Use GPIO markers to align operation start/end with current traces. Record sample interval, voltage, shunt/instrument settings, calibration and dropped samples. For short operations batch repeats and subtract marker/loop overhead only with a measured baseline.</p>
+<p>Compute <code>E = integral(V(t)*I(t) dt)</code> in joules; report gross operation/session energy and optionally baseline-subtracted incremental energy, with the baseline window defined. Do not subtract idle twice. Measure radio-off crypto, connected-idle, full handshake, retries and firmware transfer separately. Battery-life estimates additionally need duty cycle, sleep, regulator efficiency and usable battery capacity.</p>
+<p>Existing integration command:</p>
+<pre><code class="language-sh">python scripts/integrate_energy.py trace.csv --run-id RUN_ID --instrument METER_MODEL --boundary 'complete development board'
+</code></pre>
+<p>Input columns are <code>time_s,voltage_v,current_a</code>, using increasing timestamps and physical measurements. Inspect/crop the trace to markers first. Simulator timing, datasheet average current and guessed voltage do not create measured energy.</p>
+<h3>9.6 Network and reliability</h3>
+<p>Report algorithm object bytes, application-frame bytes, transport bytes from packet capture, and radio/link-layer bytes separately. TCP captures do not reveal every Wi-Fi/802.15.4 retransmission; use an appropriate sniffer for those claims. Record MTU, RSSI/link quality, retries, connection interval or data rate, QoS, topic length, TLS mode and payload encoding.</p>
+<p>Stress cases: repeated reconnects, duplicate/reordered/truncated frames, wrong signatures/context, allocation pressure, low RSSI, radio off/on, watchdog service, interrupted firmware transfer, sensor deadline misses and reset recovery. Keep the same synthetic workload for comparison, then add a real sensor in a separate profile. Report hardware failures separately from driver/port defects and unimplemented features.</p>
+<h3>9.7 Suggested result record and comparison policy</h3>
+<pre><code class="language-json">{
+  &quot;schema_version&quot;: 2,
+  &quot;run_id&quot;: &quot;unique-id&quot;,
+  &quot;environment&quot;: &quot;hardware&quot;,
+  &quot;board&quot;: &quot;exact-sku-and-revision&quot;,
+  &quot;operation&quot;: &quot;ml-dsa-44-verify&quot;,
+  &quot;backend&quot;: &quot;portable-c&quot;,
+  &quot;firmware_sha256&quot;: &quot;measured-hash&quot;,
+  &quot;iteration&quot;: 0,
+  &quot;elapsed_us&quot;: null,
+  &quot;cpu_cycles&quot;: null,
+  &quot;timer_ticks&quot;: null,
+  &quot;stack_reserved_bytes&quot;: null,
+  &quot;stack_observed_bytes&quot;: null,
+  &quot;heap_peak_live_bytes&quot;: null,
+  &quot;static_ram_bytes&quot;: null,
+  &quot;flash_application_bytes&quot;: null,
+  &quot;energy_j&quot;: null,
+  &quot;application_bytes&quot;: null,
+  &quot;captured_wire_bytes&quot;: null,
+  &quot;status&quot;: &quot;NOT_RUN&quot;
+}
+</code></pre>
+<p>This is the full target schema; only a subset is emitted today. The common port harness emits schema version 2 and an explicit environment, and the analyser supports environment labels and mean latency. Cycle and operation-local memory instrumentation remain unfinished. Extend parsers deliberately and retain raw records. Use null for unavailable measurements. Suggested statuses: PASS, FAIL_CORRECTNESS, FAIL_RAM, FAIL_FLASH, FAIL_DEADLINE, FAIL_RESET, PORT_INCOMPLETE, UNSUPPORTED_TRANSPORT, NOT_RUN. Never classify an unfinished port as a cryptographic impossibility.</p>
+<p>Run matched ECDH/ECDSA P-256 benchmarks on the same MCU, SDK, workload, entropy and measurement boundary where supported. Record hardware acceleration and security assumptions. P-256 and the PQC suite are not identical constructions or identical security levels; compare operational costs transparently. Existing Python/OpenSSL host figures are not matched MCU results.</p>
+<h2 id="section-10">10. Simulation, emulation and host execution</h2>
+<table>
+<thead>
+<tr>
+<th>Tool/environment</th>
+<th>What it actually represents</th>
+<th>Appropriate claims</th>
+<th>Claims it cannot establish alone</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Native host binaries / existing Python demo</td>
+<td>Desktop process executing real C crypto</td>
+<td>Vectors, protocol logic, host interoperability</td>
+<td>MCU cycles, physical device RAM or energy</td>
+</tr>
+<tr>
+<td>Espressif QEMU</td>
+<td>Emulated supported ESP machine running MCU firmware</td>
+<td>Boot, functional code paths, serial regressions</td>
+<td>Real RF behavior, entropy quality, physical energy</td>
+</tr>
+<tr>
+<td>Wokwi</td>
+<td>Simulated supported MCU/board/peripherals</td>
+<td>Firmware logic, peripheral demo, supported network paths</td>
+<td>Physical timing/energy or all real silicon peripherals</td>
+</tr>
+<tr>
+<td>Renode</td>
+<td>Model-based virtual platform/peripherals</td>
+<td>Automated firmware integration, modeled multi-node tests</td>
+<td>Unmodeled hardware support, analog power, physical reliability</td>
+</tr>
+<tr>
+<td>Zephyr <code>native_sim</code></td>
+<td>Host-native Zephyr test environment</td>
+<td>OS/application logic</td>
+<td>Specific MCU execution or physical memory constraints</td>
+</tr>
+<tr>
+<td>BabbleSim-based Nordic tests</td>
+<td>Modeled radio/network environment</td>
+<td>Protocol/controller scenarios within model support</td>
+<td>Real antenna, analog RF or battery evidence</td>
+</tr>
+<tr>
+<td>Generic QEMU Cortex-M target</td>
+<td>A particular emulated Arm machine</td>
+<td>Portable Arm functional checks</td>
+<td>Arbitrary STM32 board emulation or faithful M4/M33 cycle cost</td>
+</tr>
+</tbody>
+</table>
+<p>Wokwi's current <a href="https://docs.wokwi.com/getting-started/supported-hardware">supported-hardware list</a> includes multiple ESP32 variants, RP2040/RP2350 and a limited STM32 set. It does not imply that every board in this catalogue is supported. Its Pico 2 entry describes Arm execution; do not infer Hazard3 support. Renode requires an actual machine description and supported peripherals; inspect its platform inventory before promising a board. <a href="https://antmicro.com/platforms/renode/">Renode project</a>.</p>
+<p>Existing project QEMU reproduction, using the installed executable path:</p>
+<pre><code class="language-sh">python scripts/run_qemu.py --qemu build/qemu/qemu/bin/qemu-system-xtensa
+</code></pre>
+<p>This runner saves flash image, serial output, JSONL and firmware hash. It validates the standalone self-test; it is not evidence of Wi-Fi operation. The pinned QEMU version is in <code>dependencies.lock</code>.</p>
+<p>For Wokwi, build ESP-IDF firmware, open <code>firmware/</code>, and use the extension with <code>wokwi.toml</code> pointing to <code>build/flasher_args.json</code> and <code>build/pqc_iot.elf</code>. For the separate network image change both artifact paths to <code>build-network/</code>. Use <code>Wokwi-GUEST</code> and the documented host gateway setup for networking; device <code>localhost</code> is not the host computer. Keep simulation labeling enabled. Wokwi execution/networking is still pending according to project status.</p>
+<p>For any new simulator port, first prove a UART hello-world, then one known-answer crypto operation, then the full self-test. Save emulator version, machine configuration, virtual memory map and test RNG mode. Physical boards, their simulated models, and native host builds must have separate rows in reports.</p>
+<h2 id="section-11">11. Phased rollout with explicit acceptance gates</h2>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Work</th>
+<th>Reproducible deliverable and exit gate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0: freeze</td>
+<td>Inventory actual boards; define endpoint/full roles and budgets; preserve PDF and original plan</td>
+<td>Study manifest, dependency pins and exact board SKUs; no unknown budget hidden behind “feasible”</td>
+</tr>
+<tr>
+<td>1: reproduce</td>
+<td>Existing host tests/demo and ESP32 build/QEMU</td>
+<td>Raw logs, hashes and expected success/rejection outcomes; failures resolved or documented</td>
+</tr>
+<tr>
+<td>2: physical baseline</td>
+<td>Flash original ESP32; validate RNG, serial and Wi-Fi</td>
+<td>Three boots, correct session/image rejection, reset causes, physical device label</td>
+</tr>
+<tr>
+<td>3: measurement</td>
+<td>Cycle/timer instrumentation, stack/heap accounting, baseline flash and marked power traces</td>
+<td>Calibration/overhead evidence; gross and incremental measurements clearly separated</td>
+</tr>
+<tr>
+<td>4: two architecture ports</td>
+<td>C3 RISC-V and nRF52840 Arm; serial first then radio</td>
+<td>Host-device cross-checks and same-operation datasets; SDK configurations committed</td>
+</tr>
+<tr>
+<td>5: compact expansion</td>
+<td>Pico 2 W, XIAO/compact Nordic derivatives</td>
+<td>Board-specific pin/boot/memory changes verified; no transplanted DK energy claims</td>
+</tr>
+<tr>
+<td>6: resource boundary</td>
+<td>L432KC, 52832, SAMD21; shrink stack/arena/flash budgets on larger boards</td>
+<td>Nearest passing and failing configurations, fault evidence, preserved failed builds</td>
+</tr>
+<tr>
+<td>7: application transport</td>
+<td>MQTT bridge; BLE/Thread as selected; optional persistent sessions</td>
+<td>Queue/reconnect tests, identity limitations documented, captured bytes and end-to-end timings</td>
+</tr>
+<tr>
+<td>8: firmware lifecycle</td>
+<td>Staging, trusted verification, rollback storage and recovery</td>
+<td>Tamper/rollback/power-loss tests; activation distinct from verify-only results</td>
+</tr>
+<tr>
+<td>9: expanded algorithms</td>
+<td>ML-KEM-768/1024, ML-DSA-65/87; signing; low-RAM/optimized backends</td>
+<td>New suite/framing bounds, vectors, per-role memory and latency distributions</td>
+</tr>
+<tr>
+<td>10: final campaign</td>
+<td>Matched classical comparison, workload/endurance, energy/bandwidth</td>
+<td>Complete raw dataset and analysis; minimum reported only among tested passing configurations</td>
+</tr>
+</tbody>
+</table>
+<p>Resource sweeps on a large board are <strong>emulated constraints on real hardware</strong>, not measurements of a smaller chip's energy or CPU behavior. Reduce linker arena/stack budgets with guard checks; retain allocator failures and overflow evidence. A smaller clock setting is not another MCU architecture.</p>
+<p>Do not combine algorithm changes, OS changes, compiler optimization and radio changes in one comparison. Change one factor at a time before a broader factorial campaign. Keep portable-C baseline results separate from each platform's best optimized result.</p>
+<h2 id="section-12">12. Suggested repository additions and handover checklist</h2>
+<p>Current and proposed paths are distinguished below:</p>
+<pre><code class="language-text">ports/zephyr/                 # EXISTS: source integration; SDK build/networking pending
+ports/pico/                   # EXISTS: serial integration; reviewed external RNG required
+ports/teensy/                 # PROPOSED: not implemented
+host/mqtt_bridge.py           # EXISTS: loopback bridge; live validation pending
+experiments/hardware/         # EXISTS: campaign template; unknown limits remain null
+reports/boards/               # PROPOSED: physical board inventory/evidence
+results/raw/&lt;run-id&gt;/         # manifests, serial, traces, packet captures, hashes
+</code></pre>
+<p>Preserve existing file roles and backward compatibility of result readers. Record why an unavailable measurement is null. Version the benchmark schema when adding fields.</p>
+<ul>
+<li>[ ] PDF requirements mapped to measurable acceptance criteria.</li>
+<li>[ ] Exact physical board, silicon revision, flash/PSRAM SKU and supply recorded.</li>
+<li>[ ] Compiler/SDK/libraries/configuration pinned; build and flashed image match.</li>
+<li>[ ] All required operations pass standardized/interoperability and negative tests.</li>
+<li>[ ] Entropy configuration verified; deterministic tests clearly labeled.</li>
+<li>[ ] Endpoint verification and optional signing roles measured independently.</li>
+<li>[ ] Reserved versus observed RAM, per-bank memory and stack units documented.</li>
+<li>[ ] CPU cycles versus timer ticks distinguished; counter wrap handled.</li>
+<li>[ ] Physical energy boundary and calibrated trace alignment documented.</li>
+<li>[ ] Application bytes versus captured link/transport bytes distinguished.</li>
+<li>[ ] Firmware verification versus boot activation/rollback enforcement distinguished.</li>
+<li>[ ] Gateway authentication versus device authentication distinguished.</li>
+<li>[ ] Host, simulation and hardware results never merged without environment labels.</li>
+<li>[ ] Failed/unfinished configurations retained with an honest cause.</li>
+<li>[ ] Minimum conclusion states the workload, algorithm role, budgets and tested population.</li>
+</ul>
+<h2 id="section-13">13. Source use and maintenance</h2>
+<p>Links throughout this guide point to manufacturer documentation, standards bodies, SDK maintainers or original software projects. Live pages were checked on the preparation date; they can subsequently change. Hardware data and software target selectors should be archived with the exact campaign release. Where a source reports a family maximum or a default linker bank rather than the exact board SKU, this guide says so instead of inventing an available-heap value.</p>
+<p>The practical output of the study is a reproducible measured boundary: for example, “configuration X completed role Y under workload Z with these reserves and limits,” accompanied by the nearest failing configuration. This guide provides the implementation path; it does not predeclare that boundary.</p>
+<h2 id="section-14">December 2026 evidence update</h2>
+<p>The original ESP32 has two full-profile physical captures and one classical capture.
+Both full boots passed the valid-image and tamper checks. Both wireless sessions failed.
+The project report includes per-boot signing distributions and counter checks.
+The independent host vector target is <code>make test-acvp</code>. Target-SDK execution on
+Zephyr/Pico, instrumented physical energy, and campaign admission remain open.</p>
+<p>New capture folders under <code>results/raw/</code> include environment, target, profile,
+UTC capture time and an eight-character hexadecimal ID. Read <code>timestamp_source</code>
+in migrated manifests before treating a historical timestamp as a start time.
+Use <code>python3 scripts/rename_runs.py</code> to copy old runs and
+<code>python3 scripts/merge_board_results.py</code> to regenerate merged ESP32 tables.
+The board-wide CSV includes the classical profile, which is also exported separately.
+Use the event type and operation fields to distinguish startup and diagnostic
+events from measured iterations.</p>

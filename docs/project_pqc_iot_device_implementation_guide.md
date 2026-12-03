@@ -653,3 +653,20 @@ Preserve existing file roles and backward compatibility of result readers. Recor
 Links throughout this guide point to manufacturer documentation, standards bodies, SDK maintainers or original software projects. Live pages were checked on the preparation date; they can subsequently change. Hardware data and software target selectors should be archived with the exact campaign release. Where a source reports a family maximum or a default linker bank rather than the exact board SKU, this guide says so instead of inventing an available-heap value.
 
 The practical output of the study is a reproducible measured boundary: for example, “configuration X completed role Y under workload Z with these reserves and limits,” accompanied by the nearest failing configuration. This guide provides the implementation path; it does not predeclare that boundary.
+
+## December 2026 evidence update
+
+The original ESP32 has two full-profile physical captures and one classical capture.
+Both full boots passed the valid-image and tamper checks. Both wireless sessions failed.
+The project report includes per-boot signing distributions and counter checks.
+The independent host vector target is `make test-acvp`. Target-SDK execution on
+Zephyr/Pico, instrumented physical energy, and campaign admission remain open.
+
+New capture folders under `results/raw/` include environment, target, profile,
+UTC capture time and an eight-character hexadecimal ID. Read `timestamp_source`
+in migrated manifests before treating a historical timestamp as a start time.
+Use `python3 scripts/rename_runs.py` to copy old runs and
+`python3 scripts/merge_board_results.py` to regenerate merged ESP32 tables.
+The board-wide CSV includes the classical profile, which is also exported separately.
+Use the event type and operation fields to distinguish startup and diagnostic
+events from measured iterations.

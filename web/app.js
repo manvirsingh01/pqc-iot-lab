@@ -64,7 +64,7 @@ function showDetail(id, scroll = true) {
   $("detail-title").textContent = `${run.source === "simulation" ? "Simulation" : "Host"} / Operation breakdown`;
   $("detail-body").replaceChildren();
   const timing = value => value == null ? "—" : `${Number(value).toLocaleString(undefined, {maximumFractionDigits: 1})} µs`;
-  run.summary.forEach(item => { const row = document.createElement("tr"); row.append(cell(`${item.algorithm}-${item.parameter_set} / ${item.operation}`), cell(number(item.attempts)), cell(timing(item.median_us)), cell(timing(item.p95_us)), cell(String(item.failures + item.warmup_failures))); $("detail-body").append(row); });
+  run.summary.forEach(item => { const row = document.createElement("tr"); row.append(cell(`${item.stage} · ${item.algorithm}-${item.parameter_set} / ${item.operation} · boot ${item.boot_id ?? "unknown"} · ELF ${item.elf_sha256?.slice(0, 8) ?? "unavailable"}`), cell(number(item.attempts)), cell(timing(item.median_us)), cell(timing(item.p95_us)), cell(String(item.failures + item.warmup_failures))); $("detail-body").append(row); });
   if (scroll) $("result-detail").scrollIntoView({behavior: "smooth", block: "nearest"});
 }
 async function refresh() {

@@ -26,23 +26,27 @@ MAX_BODY = 400000
 def run_info(folder):
     manifest_path = folder / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    rows = list(summarise(sorted(folder.glob("*.jsonl"))))
+    summary = folder / "summary.json"
+    rows = json.loads(summary.read_text()) if summary.exists() else list(summarise(sorted(folder.glob("*.jsonl"))))
+    if rows and "stage" not in rows[0]:
+        rows = list(summarise(sorted(folder.glob("*.jsonl"))))
     return dict(id=folder.name, source=manifest.get("measurement_source", "unknown"),
-                date=manifest_path.stat().st_mtime,
+                legacy_folder=manifest.get("legacy_folder"), date=manifest.get("timestamp", manifest_path.stat().st_mtime),
                 samples=sum(r["attempts"] for r in rows),
-                failures=sum(r["failures"] + r["warmup_failures"] for r in rows),
-                summary=rows, profile=manifest.get("profile", {}).get("name", manifest.get("simulator", "Experiment")))
+                failures=manifest.get("failed_events", 0) + sum(r["failures"] + r["warmup_failures"] for r in rows),
+                summary=rows, profile=manifest.get("profile_name") or manifest.get("profile", {}).get("name", manifest.get("simulator", "Experiment")))
 
 
 def result_runs():
     folders = sorted((ROOT / "results/raw").glob("*/manifest.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     runs = []
-    for path in folders[:20]:
+    for path in folders:
         try:
             runs.append(run_info(path.parent))
         except (ValueError, KeyError, OSError, TypeError):
             continue
-    return runs
+    migrated = {run["legacy_folder"] for run in runs}
+    return sorted((r for r in runs if r["id"] not in migrated), key=lambda r: r["date"], reverse=True)[:20]
 
 
 def validate_action(body):
@@ -159,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/state":
             return self.send_content(200, self.server.console.state())
-        match = re.fullmatch(r"/api/results/([a-zA-Z0-9-]+)\.csv", path)
+        match = re.fullmatch(r"/api/results/([a-zA-Z0-9_-]+)\.csv", path)
         if match:
             folder = ROOT / "results/raw" / match[1]
             if not folder.is_dir() or folder.is_symlink():

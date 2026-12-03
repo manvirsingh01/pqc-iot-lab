@@ -1,0 +1,11 @@
+{
+  "purpose": "pilot",
+  "board": "esp32",
+  "profile": "full",
+  "elf_sha256": "REPLACE_WITH_BUILD_INFO_ELF_SHA256",
+  "warmup": 10,
+  "repetitions": 100,
+  "sign_repetitions": 100,
+  "endurance_sessions": 0,
+  "limits": {"latency_us": null, "ram_bytes": null, "flash_bytes": null, "energy_j": null}
+}

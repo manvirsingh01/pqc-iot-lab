@@ -28,7 +28,7 @@ HELP
 
 command=${1:-help}
 if [ "$#" -gt 0 ]; then shift; fi
-records=results/raw/esp32-hardware
+records=results/raw
 host_python=.venv/bin/python
 case "$command" in
     help|-h|--help) usage; exit ;;
@@ -47,7 +47,7 @@ case "$command" in
         exit 0 ;;
     setup-linux) [ "$#" -eq 0 ] && exec hardware-lab/setup-linux ;;
     check-full|check-pqc|bench-pqc|bench-classical)
-        [ "$#" -eq 1 ] && exec "$host_python" hardware-lab/run_board.py "$command" "$1" ;;
+        [ "$#" -ge 1 ] && exec "$host_python" hardware-lab/run_board.py "$command" "$@" ;;
     check|install-classical|install-full|install-pqc)
         [ "$#" -eq 1 ] || { usage; exit 2; }
         if [ -z "${IDF_PATH:-}" ]; then
@@ -62,7 +62,8 @@ case "$command" in
             install-pqc) exec hardware-lab/esp32 flash "$1" offline ;;
             install-classical)
                 dir="$PWD/build/esp32-classical"
-                exec idf.py -C hardware-lab/classical -B "$dir" -D "SDKCONFIG=$dir/sdkconfig" -D SDKCONFIG_DEFAULTS=defaults -p "$1" flash ;;
+                idf.py -C hardware-lab/classical -B "$dir" -D "SDKCONFIG=$dir/sdkconfig" -D SDKCONFIG_DEFAULTS=defaults -p "$1" flash
+                exec "$host_python" scripts/build_info.py "$dir" ;;
         esac ;;
     capture)
         if [ "$#" -ge 1 ] && [ "$#" -le 2 ]; then
@@ -75,7 +76,8 @@ case "$command" in
         fi ;;
     summary)
         if [ "$#" -le 1 ]; then
-            exec "$host_python" scripts/analyse_results.py "${1:-$records}" --output results/processed/esp32-hardware.csv
+            if [ "$#" -eq 0 ]; then exec "$host_python" scripts/merge_board_results.py; fi
+            exec "$host_python" scripts/analyse_results.py "$1" --output results/processed/esp32-hardware.csv
         fi ;;
     configure|build|flash)
         port=
@@ -94,12 +96,14 @@ case "$command" in
 
         defaults=sdkconfig.defaults
         case "$profile" in
-            offline) build_dir="$PWD/build/esp32-hardware" ;;
+            offline) build_dir="$PWD/build/esp32-offline"; legacy="$PWD/build/esp32-hardware" ;;
             wifi|full)
-                build_dir="$PWD/build/esp32-hardware-network"
+                build_dir="$PWD/build/esp32-network"
+                legacy="$PWD/build/esp32-hardware-network"
                 defaults="$defaults;sdkconfig.network"
                 if [ "$profile" = full ]; then
-                    build_dir="$PWD/build/esp32-hardware-full"
+                    build_dir="$PWD/build/esp32-full"
+                    legacy="$PWD/build/esp32-hardware-full"
                     defaults="$defaults;sdkconfig.study"
                 fi
                 make
@@ -116,28 +120,34 @@ case "$command" in
             export IDF_TOOLS_PATH="$PWD/.toolchains/espressif"
             source .toolchains/esp-idf/export.sh
         fi
+        mkdir -p "$build_dir"
+        if [ ! -f "$build_dir/sdkconfig" ] && [ -f "$legacy/sdkconfig" ]; then
+            cp "$legacy/sdkconfig" "$build_dir/sdkconfig"
+        fi
         idf_args=(-C firmware -B "$build_dir" -D "SDKCONFIG=$build_dir/sdkconfig"
                   -D "SDKCONFIG_DEFAULTS=$defaults;$PWD/hardware-lab/esp32.defaults")
         if [ "$command" = configure ]; then
             exec idf.py "${idf_args[@]}" menuconfig
         fi
-        if [ "$profile" = wifi ] && ! grep -q '^CONFIG_PQC_NETWORK=y$' "$build_dir/sdkconfig" 2>/dev/null; then
+        if [ "$command" = flash ] && [ "$profile" = wifi ] && ! grep -q '^CONFIG_PQC_NETWORK=y$' "$build_dir/sdkconfig" 2>/dev/null; then
             echo "Run hardware-lab/esp32 configure and save your Wi-Fi and gateway settings first." >&2
             exit 2
         fi
         if [ "$command" = flash ]; then
-            if [ "$profile" = full ]; then
+            if [ "$profile" != offline ]; then
                 config="$build_dir/sdkconfig"
-                if ! grep -qx 'CONFIG_PQC_FULL_ROLE=y' "$config" ||
+                if { [ "$profile" = full ] && ! grep -qx 'CONFIG_PQC_FULL_ROLE=y' "$config"; } ||
                    ! grep -qx 'CONFIG_PQC_NETWORK=y' "$config" ||
                    grep -Eq '^CONFIG_PQC_(SIMULATION=y|WIFI_SSID="(Wokwi-GUEST|)"|GATEWAY_HOST="(host.wokwi.internal|)")$' "$config"; then
-                    echo "Run hardware-lab/esp32 configure full. Enable signing and networking, disable simulation, and set your SSID and gateway host." >&2
+                    echo "Run hardware-lab/esp32 configure $profile. Enable networking, disable simulation, and set your physical SSID and gateway host. The full profile also requires signing." >&2
                     exit 2
                 fi
             fi
-            exec idf.py "${idf_args[@]}" -p "$port" flash
+            idf.py "${idf_args[@]}" -p "$port" flash
+        else
+            idf.py "${idf_args[@]}" build
         fi
-        exec idf.py "${idf_args[@]}" build
+        exec "$host_python" scripts/build_info.py "$build_dir"
         ;;
 esac
 usage >&2

@@ -1,11 +1,13 @@
 menu "PQC IoT experiment"
 config PQC_REPETITIONS
     int "Measured repetitions"
+    range 100 10000 if !PQC_SIMULATION
     range 1 10000
     default 100
 config PQC_WARMUP
     int "Warm-up repetitions"
-    range 0 100
+    range 10 100 if !PQC_SIMULATION
+    range 1 100
     default 10
 config PQC_STACK_BYTES
     int "Crypto task stack capacity (bytes)"
@@ -44,4 +46,26 @@ config PQC_LOW_RAM
 config PQC_INSTRUMENTED
     bool "Record cycle counter and operation-window heap lows"
     default n
+config PQC_SIGN_REPETITIONS
+    int "Minimum measured ML-DSA signing iterations"
+    range 1 10000
+    default 100
+    depends on PQC_FULL_ROLE
+config PQC_POWER_MARKER
+    bool "Pulse GPIO during benchmark operation windows"
+    default n
+config PQC_POWER_MARKER_GPIO
+    int "Unused output GPIO wired to instrument"
+    range 0 48
+    default 25
+    depends on PQC_POWER_MARKER
+config PQC_ENDURANCE
+    bool "Run stage E after firmware verification"
+    depends on PQC_NETWORK
+    default n
+config PQC_ENDURANCE_SESSIONS
+    int "Measured endurance sessions"
+    depends on PQC_ENDURANCE
+    range 1000 1000000
+    default 1000
 endmenu
