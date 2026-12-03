@@ -113,6 +113,6 @@ make benchmark
 python scripts/analyse_results.py results/raw/RUN_ID --output results/processed/summary.csv
 ```
 
-The [README](README.md) covers initial dependency setup, console startup, ESP-IDF, separate gateway/device execution, and physical serial collection. The [device guide](project_pqc_iot_Device_Implementation_Guide.md) describes platform and measurement procedures.
+The [README](README.md) covers initial dependency setup, console startup, ESP-IDF, separate gateway/device execution, and physical serial collection. The [device guide](project_pqc_iot_device_implementation_guide.md) describes platform and measurement procedures.
 
 The current evidence supports host interoperability and ESP32 self-test execution under emulation. Establishing a minimum viable board configuration calls for target SDK builds of the additional ports, physical boot and reliability runs, matched on-device classical measurements, and recorded RAM, flash, and energy budgets. Radio testing should measure the complete handshake and protected records over the selected link. Power traces need instrument calibration and markers around operation boundaries. Battery life requires a measured workload and representative duty cycle. Independent standardized vectors and protocol review remain separate validation steps.

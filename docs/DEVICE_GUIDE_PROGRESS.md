@@ -46,7 +46,7 @@ python -m host.gateway --key .secrets/gateway/secret.key --mqtt --experiment tri
 
 Zephyr tooling, Pico SDK configuration and Mosquitto are not available in this environment. SDK builds, on-device signing, live MQTT delivery/reconnect, gateway saturation/shutdown stress, physical radio/power campaigns, independent ACVP vectors, cycle/operation-local heap instrumentation, isolated C3 and Teensy ports, matched MCU classical benchmarks, expanded parameter sets and protected OTA remain unfinished. Hardware-rooted rollback requires a selected boot chain and physical power-loss/recovery validation. No minimum hardware or battery-life conclusion is claimed.
 
-See the root project_pqc_iot_Device_Implementation_Guide.md for exact routes, commands, acceptance gates and measurement limitations.
+See the root project_pqc_iot_device_implementation_guide.md for exact routes, commands, acceptance gates and measurement limitations.
 
 ## ESP32 study implementation (14 November)
 
